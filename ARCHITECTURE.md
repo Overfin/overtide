@@ -9,7 +9,7 @@ storage: the files on disk and their physical identity, the torrents and
 their history, the space and traffic each device and connection allows. It
 combines attributable facts and authoritative actions across the *arr stack
 to decide what the server keeps, which no application can decide on its
-own. What it gets is adding's (internal/adding), which was a separate app,
+own. It also adds titles (internal/adding), which was a separate app,
 Overswell, until 2026-11.
 
 Overtide was built from Stewarr 0.5.0, a standalone coordination layer for
@@ -52,7 +52,7 @@ A logical Library item managed today by Radarr or Sonarr. Future adapters may ad
 ### Retention Value
 A Library-media retention score: Overfin's score, unchanged. Higher means a stronger claim to remain. Retention Value is not storage size and should not be treated as a deletion eligibility flag.
 
-Protection is an eligibility fact, not a very large Retention Value. What the operator kept (the Kept list), and titles Overfin didn't score, are absolute protection states and are excluded from automatic candidates regardless of storage pressure.
+Protection is an eligibility fact, not a very large Retention Value. What the operator kept (the `overtide-keep` tag on titles, the Kept list for torrents), and titles Overfin didn't score, are absolute protection states and are excluded from automatic candidates regardless of storage pressure.
 
 ### Torrent
 A download/share representation managed by a torrent client. Torrents have no value of their own: a lone torrent (one backing nothing in the library) is ordered by how long it has been inactive, from the client's own last-activity time, and a torrent added less than seven days ago isn't removed alone.
@@ -155,6 +155,9 @@ Current tasks:
 - File reconciliation — service/file-identity reconciliation, sparse (currently 12h).
 - Automatic removal — evaluates each device's cleanup plan every 15 minutes, in confirm or automatic mode.
 - Removal operations — confirmed removals, run as exclusive mutation tasks.
+- Overfin's suggestions — what Overfin suggests adding and what people wished for, into the waiting list, every hour.
+- Try the titles — adding's pass: follows what's downloading, then searches for the waiting titles, every 15 minutes.
+
 Future tasks may include full reconciliation, storage capability scans, statistics maintenance and service-specific reconciliation. Schedules should eventually be configurable through the GUI.
 
 ## State and persistence

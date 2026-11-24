@@ -13,7 +13,7 @@ deletes on its own.
 
 Words used below:
 - **removal** is what deletes titles and torrents to free disk space: by
-  hand from the Storage page, or by automatic removal;
+  hand from the Plan page, or by automatic removal;
 - **a plan** is what removal proposes before deleting anything;
 - **adding** is what fetches titles (wishes, suggestions, upgrades).
 
@@ -213,8 +213,8 @@ Words used below:
     under way, and a removal waits for the one under way. The rest of
     adding's run doesn't hold a removal back.
 28. Overtide's titles are those adding brought in (tagged `overtide-added`),
-    and with "Manage all" on, every title in Radarr and Sonarr not tagged
-    `overtide-ignore`.
+    and with "Everything in Radarr and Sonarr" managed, every title in
+    Radarr and Sonarr not tagged `overtide-ignore`.
     - Exception: a stalled download is given up even for a title tagged
       `overtide-keep`.
 

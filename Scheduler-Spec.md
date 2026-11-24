@@ -331,9 +331,9 @@ special cases.
   reconciliation and Overfin values are requested too.
 - File reconciliation may begin only under its declared generation/resource
   rules.
-- Overfin values has no schedule of its own: it runs at startup, and when
-  automatic removal finds a disk over its target with values older than 15
-  minutes. It uses the publication claim like Base inventory.
+- Overfin values has no schedule of its own: it runs at startup, and before
+  every cleanup plan, opened by hand or made by automatic removal. It uses
+  the publication claim like Base inventory.
 
 ### 11.2 Removal
 
