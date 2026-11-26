@@ -69,3 +69,26 @@ func TestValidateRefreshPausesPlanning(t *testing.T) {
 		t.Error("plans should be paused")
 	}
 }
+
+// A series' keep tag counts the same, in Sonarr, as the app writes it;
+// another kind of title is refused.
+func TestKeptNowSeries(t *testing.T) {
+	f := arrfake.New(time.Now())
+	keep := f.TagID("sonarr", model.TagKeep)
+	other := f.TagID("sonarr", "other")
+	f.AddSeries(1, []int{other})
+	f.AddSeries(2, []int{keep})
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	service := New(config.Config{Services: []config.Service{{ID: "s1", Type: "sonarr", Name: "Series", URL: srv.URL + "/sonarr", APIKey: "key"}}}, nil)
+	ctx := context.Background()
+	if kept, err := service.KeptNow(ctx, model.Series, "s1", 1); kept || err != nil {
+		t.Errorf("not tagged: %v, %v", kept, err)
+	}
+	if kept, err := service.KeptNow(ctx, model.Series, "s1", 2); !kept || err != nil {
+		t.Errorf("tagged: %v, %v", kept, err)
+	}
+	if _, err := service.KeptNow(ctx, model.MediaType("album"), "s1", 1); err == nil {
+		t.Error("another kind answered")
+	}
+}
