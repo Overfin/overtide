@@ -286,6 +286,10 @@ func (service *Service) settleSeries(ctx context.Context, cfg config.Config, cli
 			rest = append(rest, item)
 		}
 	}
+	// A file Sonarr says it imported already is settled: it waits for
+	// nothing.
+	already := alreadyImported(recs)
+	waiting = slices.DeleteFunc(waiting, func(f waitingFile) bool { return already[path.Base(strings.ReplaceAll(f.Path, `\`, "/"))] })
 	sort.Slice(waiting, func(i, j int) bool { return waiting[i].Path < waiting[j].Path })
 	d.Waiting, d.WouldImport = waiting, nil
 	if dryRun {
@@ -390,6 +394,20 @@ func (service *Service) settleFilm(ctx context.Context, client *radarr.Client, d
 	}
 	log.Printf("[imports] imported the film of %s", d.Release)
 	return 1, false, nil
+}
+
+// alreadyImported are the files (by name) Sonarr's queue says it imported
+// already.
+func alreadyImported(recs []sonarr.QueueRecord) map[string]bool {
+	out := map[string]bool{}
+	for _, r := range recs {
+		for _, m := range r.StatusMessages {
+			if slices.ContainsFunc(m.Messages, func(s string) bool { return strings.Contains(strings.ToLower(s), "already imported") }) {
+				out[path.Base(strings.ReplaceAll(m.Title, `\`, "/"))] = true
+			}
+		}
+	}
+	return out
 }
 
 func recordIDs(recs []sonarr.QueueRecord) []int {

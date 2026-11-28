@@ -311,3 +311,21 @@ func TestFilm(t *testing.T) {
 		t.Fatalf("chosen: %v", imported)
 	}
 }
+
+// A file nothing settles that Sonarr says it imported already doesn't
+// wait: with nothing else left, the download leaves the queue.
+func TestAlreadyImported(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.pack()
+	s.arrs.files["PACK"][2]["path"] = "/downloads/Saison 1/Show.Bonus.mkv"
+	s.torrents["PACK"][2] = "Saison 1/Show.Bonus.mkv"
+	s.arrs.sonarrQueue[0]["statusMessages"] = []any{map[string]any{"title": "Show.Bonus.mkv", "messages": []any{"Episode file already imported at 11/04/2026 06:52:01"}}}
+	s.run()
+	s.run()
+	if _, forgot := s.arrs.took(); len(forgot) != 3 {
+		t.Fatalf("forgot: %v", forgot)
+	}
+	if w := s.service.Waiting(); len(w.Downloads) != 0 {
+		t.Fatalf("waiting: %+v", w.Downloads)
+	}
+}
