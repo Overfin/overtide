@@ -115,6 +115,8 @@ func (server *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/history/{id}/dismiss", server.historyDismiss)
 	mux.HandleFunc("GET /api/adding", server.addingReady(server.addingPage))
 	mux.HandleFunc("POST /api/adding/run", server.addingReady(server.addingRun))
+	mux.HandleFunc("POST /api/adding/skip", server.addingReady(server.addingSkip))
+	mux.HandleFunc("POST /api/adding/unskip", server.addingReady(server.addingSkip))
 	mux.HandleFunc("GET /api/statistics", server.statistics)
 	mux.HandleFunc("GET /api/statistics/measures", server.statisticsMeasures)
 	mux.HandleFunc("GET /api/settings/adding", server.addingReady(server.addingSettings))

@@ -32,6 +32,8 @@ func TestAddingPageAndSettings(t *testing.T) {
 	mux.HandleFunc("GET /api/adding", server.addingReady(server.addingPage))
 	mux.HandleFunc("GET /api/settings/adding", server.addingReady(server.addingSettings))
 	mux.HandleFunc("PUT /api/settings/adding", server.addingReady(server.addingSettingsSave))
+	mux.HandleFunc("POST /api/adding/skip", server.addingReady(server.addingSkip))
+	mux.HandleFunc("POST /api/adding/unskip", server.addingReady(server.addingSkip))
 	do := func(method, path, body string) (int, string) {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -46,7 +48,7 @@ func TestAddingPageAndSettings(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &page); code != 200 || err != nil {
 		t.Fatalf("%d %s", code, body)
 	}
-	for _, list := range []string{"inProgress", "next", "done", "days"} {
+	for _, list := range []string{"inProgress", "next", "done", "skipped", "days"} {
 		if _, ok := page[list].([]any); !ok {
 			t.Errorf("%s: %v", list, page[list])
 		}
@@ -67,5 +69,12 @@ func TestAddingPageAndSettings(t *testing.T) {
 	code, body = do("GET", "/api/settings/adding", "")
 	if code != 200 || !strings.Contains(body, `"mode":"dry_run"`) || !strings.Contains(body, `"titlesPerDay":4`) {
 		t.Errorf("settings: %d %s", code, body)
+	}
+	// Nothing listed: nothing to skip, nothing to undo.
+	if code, _ := do("POST", "/api/adding/skip", `{"id":"r|movie:1"}`); code != 404 {
+		t.Errorf("skip: %d", code)
+	}
+	if code, _ := do("POST", "/api/adding/unskip", `{"id":"r|movie:1"}`); code != 404 {
+		t.Errorf("unskip: %d", code)
 	}
 }

@@ -1,9 +1,11 @@
 package httpui
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/overfin/overtide/internal/adding"
@@ -87,6 +89,32 @@ func (server *Server) addingRun(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
+	done(w)
+}
+
+// addingSkip answers POST /api/adding/skip and /api/adding/unskip: a title
+// still to come (its id, as the page has it) skipped, or its skip undone.
+func (server *Server) addingSkip(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	skip := server.adder.Skip
+	if strings.HasSuffix(r.URL.Path, "/unskip") {
+		skip = server.adder.Unskip
+	}
+	switch err := skip(in.ID); {
+	case errors.Is(err, adding.ErrNotNext), errors.Is(err, adding.ErrNotSkipped):
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	server.publishUIChange("adding")
 	done(w)
 }
 

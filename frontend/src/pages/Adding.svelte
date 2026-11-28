@@ -27,6 +27,18 @@
     return follow('immediate', load);
   });
 
+  async function skip(id: string, name: string) {
+    await post('/api/adding/skip', { id });
+    toast(`${name} skipped: it isn't added until you undo it.`);
+    await load();
+  }
+
+  async function unskip(id: string, name: string) {
+    await post('/api/adding/unskip', { id });
+    toast(`${name} comes back in its turn.`);
+    await load();
+  }
+
   async function run() {
     await post('/api/adding/run');
     toast('Running now.');
@@ -102,15 +114,18 @@
     <summary>Next <Badge kind="plain">{data.next.length}</Badge></summary>
     {#if data.next.length}
       <ul class="list next-list">
-        {#each data.next as n, i (i)}
-          <li>
-            <span class="name">{n.name}</span> <span class="muted">· {kind(n.kind)}</span>{#if n.wish}{' '}<Badge kind="plain">Wish</Badge>{/if}
-            <div class="muted">{n.holding || 'Waiting its turn'}</div>
+        {#each data.next as n (n.id)}
+          <li class="next-row">
+            <div>
+              <span class="name">{n.name}</span> <span class="muted">· {kind(n.kind)}</span>{#if n.wish}{' '}<Badge kind="plain">Wish</Badge>{/if}
+              <div class="muted">{n.holding || 'Waiting its turn'}</div>
+            </div>
+            <Busy small action={() => skip(n.id, n.name)} label={`Skip ${n.name}: it isn't added until you undo it`}>Skip</Busy>
           </li>
         {/each}
       </ul>
     {:else}
-      <Empty>{data.mode === 'off' ? 'Adding is off.' : 'Nothing waits: every wish and suggestion is added or skipped.'}</Empty>
+      <Empty>{data.mode === 'off' ? 'Adding is off.' : !data.lastRun ? "Adding hasn't run since Overtide started: its next run fills this list." : 'Nothing waits: every wish and suggestion is added or skipped.'}</Empty>
     {/if}
   </details>
 
@@ -137,7 +152,31 @@
   </details>
 {/if}
 
+{#if data && data.skipped.length}
+  <details class="card">
+    <summary>Skipped <Badge kind="plain">{data.skipped.length}</Badge></summary>
+    <p class="hint">Not added until you undo the skip. Overfin isn't told: a wish stays wished there.</p>
+    <ul class="list next-list">
+      {#each data.skipped as k (k.id)}
+        <li class="next-row">
+          <div>
+            <span class="name">{k.name}</span> <span class="muted">· {kind(k.kind)}</span>{#if k.wish}{' '}<Badge kind="plain">Wish</Badge>{/if}
+            <div class="muted">Skipped {short(k.at)}</div>
+          </div>
+          <Busy small action={() => unskip(k.id, k.name)} label={`Undo the skip of ${k.name}`}>Undo</Busy>
+        </li>
+      {/each}
+    </ul>
+  </details>
+{/if}
+
 <style>
+  .next-row {
+    display: flex;
+    gap: 0.75rem;
+    justify-content: space-between;
+    align-items: center;
+  }
   .next-list li + li {
     margin-top: 0.5rem;
   }

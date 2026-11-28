@@ -26,10 +26,21 @@ export interface AddedTitle {
 
 /** NextRow is a title still to come; holding, why it isn't added now. */
 export interface NextRow {
+  /** id names it for skipping. */
+  id: string;
   name: string;
   kind: 'movie' | 'series';
   wish: boolean;
   holding?: string;
+}
+
+/** Skipped is a title the operator skipped, until undone. */
+export interface Skipped {
+  id: string;
+  name: string;
+  kind: 'movie' | 'series';
+  wish: boolean;
+  at: string;
 }
 
 export interface AddingDay {
@@ -46,6 +57,7 @@ export interface AddingPage {
   inProgress: AddedTitle[];
   next: NextRow[];
   done: AddedTitle[];
+  skipped: Skipped[];
   seriesAtOnce: number;
   seriesInProgress: number;
   running: boolean;

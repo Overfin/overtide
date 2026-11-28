@@ -13,6 +13,8 @@ type View struct {
 	InProgress []Title   `json:"inProgress"`
 	Next       []NextRow `json:"next"`
 	Done       []Title   `json:"done"`
+	// Skipped: what the operator skipped, the latest first.
+	Skipped []Skipped `json:"skipped"`
 	// SeriesAtOnce is how many suggested series may be in progress at once,
 	// SeriesInProgress how many are.
 	SeriesAtOnce     int `json:"seriesAtOnce"`
@@ -29,7 +31,11 @@ func (service *Service) View() (View, error) {
 	service.viewMu.Lock()
 	view := View{LastRun: service.lastRun, LastError: service.lastErr, Next: slices.Clone(service.next), SeriesAtOnce: SeriesAtOnce}
 	service.viewMu.Unlock()
-	view.InProgress, view.Done = []Title{}, []Title{}
+	view.InProgress, view.Done, view.Skipped = []Title{}, []Title{}, []Skipped{}
+	for _, s := range service.skipped() {
+		view.Skipped = append(view.Skipped, s)
+	}
+	slices.SortStableFunc(view.Skipped, func(a, b Skipped) int { return b.At.Compare(a.At) })
 	if view.Next == nil {
 		view.Next = []NextRow{}
 	}

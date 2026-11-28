@@ -32,6 +32,8 @@ type candidate struct {
 // NextRow is a title still to come, for the page: what holds it back, ""
 // when it's only waiting its turn.
 type NextRow struct {
+	// ID names it for Skip: its service and key.
+	ID   string          `json:"id"`
 	Name string          `json:"name"`
 	Kind model.MediaType `json:"kind"`
 	Wish bool            `json:"wish"`
@@ -176,8 +178,11 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 		}
 	}
 	history, avoid := service.times(historyKey), service.times(avoidKey)
+	skipped := service.skipped()
 	added := 0
-	perRoot := map[string]int{} // added this run, toward the day's limit
+	// Added this run toward the day's limit, by count (countKey): folders
+	// without a limit of their own share one.
+	perRoot := map[string]int{}
 	var next []NextRow
 	seen := map[string]bool{}
 	for _, c := range candidates {
@@ -196,6 +201,9 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 			continue
 		}
 		seen[id] = true
+		if _, ok := skipped[id]; ok {
+			continue
+		}
 		if i, ok := known[id]; ok && (titles[i].State.active() || titles[i].State == Complete || titles[i].State == Kept || !c.Wish) {
 			continue // already added, or done with and only suggested
 		}
@@ -206,7 +214,7 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 		if there && (have || !c.Wish) {
 			continue // Radarr or Sonarr has it: theirs
 		}
-		row := NextRow{Name: c.Name, Kind: c.Kind, Wish: c.Wish}
+		row := NextRow{ID: id, Name: c.Name, Kind: c.Kind, Wish: c.Wish}
 		row.Holding = service.holding(cfg, a, to, c, perRoot, seriesInProgress, dryRun)
 		if row.Holding != "" || added >= AddsPerRun {
 			if len(next) < nextShown {
@@ -218,6 +226,10 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 			row.Holding = "Dry run: would be added now"
 			next = append(next, row)
 		} else {
+			// Skipped while this run went: left out.
+			if _, ok := service.skipped()[id]; ok {
+				continue
+			}
 			title, err := service.addOne(ctx, a, to, c, there)
 			if err != nil {
 				log.Printf("[adding] adding %q: %v", c.Name, err)
@@ -242,7 +254,7 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 		}
 		added++
 		if !c.Wish {
-			perRoot[to.root]++
+			perRoot[countKey(cfg, service.rootOf(to.root))]++
 			if c.Kind == model.Series {
 				seriesInProgress++
 			}
@@ -292,7 +304,7 @@ func (service *Service) holding(cfg config.Config, a arrs, to where, c candidate
 	if c.Wish {
 		return ""
 	}
-	if ok, until := service.DailyLimit(to.root, perRoot[to.root]+1); !ok {
+	if ok, until := service.DailyLimit(to.root, perRoot[countKey(cfg, service.rootOf(to.root))]+1); !ok {
 		if until.IsZero() {
 			return fmt.Sprintf("The day's limit of %d titles in %s is reached", cfg.TitlesPerDayFor(service.rootOf(to.root)), to.root)
 		}

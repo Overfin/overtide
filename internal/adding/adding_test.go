@@ -297,3 +297,74 @@ func TestForget(t *testing.T) {
 		t.Fatal(names)
 	}
 }
+
+// A title skipped from Next isn't added, wish or suggestion, run after run,
+// and leaves the list at once; undone, it's added at the next run. Only
+// what's listed can be skipped, only what's skipped undone.
+func TestSkip(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	s.fake.suggestions = []map[string]any{film(1, "One"), film(2, "Two"), film(3, "Three")}
+	s.fake.wishes = []map[string]any{film(4, "Wished")}
+	s.run()
+	view, _ := s.service.View()
+	if len(view.Next) != 2 || view.Next[0].Name != "Two" || view.Next[0].ID != "r|movie:2" {
+		t.Fatalf("next: %+v", view.Next)
+	}
+	if err := s.service.Skip("r|movie:2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.service.Skip("r|movie:9"); err != ErrNotNext {
+		t.Fatalf("skipping what isn't listed: %v", err)
+	}
+	view, _ = s.service.View()
+	if len(view.Next) != 1 || view.Next[0].Name != "Three" || len(view.Skipped) != 1 || view.Skipped[0].Name != "Two" {
+		t.Fatalf("after the skip: %+v", view)
+	}
+	s.later(25 * time.Hour)
+	s.run()
+	titles := s.titles()
+	if _, ok := titles["Two"]; ok || titles["Three"].State != InProgress {
+		t.Fatalf("a day later: %+v", titles)
+	}
+	if err := s.service.Unskip("r|movie:2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.service.Unskip("r|movie:2"); err != ErrNotSkipped {
+		t.Fatalf("undone twice: %v", err)
+	}
+	s.later(25 * time.Hour)
+	s.run()
+	if s.titles()["Two"].State != InProgress {
+		t.Fatal("undone: not added")
+	}
+}
+
+// A wish skipped isn't added either.
+func TestSkipWish(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	s.service.Room = func(root string, _ bool) string { return "Its disk has no room" }
+	s.fake.wishes = []map[string]any{film(4, "Wished")}
+	s.run()
+	if err := s.service.Skip("r|movie:4"); err != nil {
+		t.Fatal(err)
+	}
+	s.service.Room = nil
+	s.later(RunEvery)
+	s.run()
+	if len(s.titles()) != 0 {
+		t.Fatalf("a skipped wish added: %v", s.titles())
+	}
+}
+
+// Root folders without a limit of their own share one count, within a run
+// too: under a limit of 1, a film and a series, one goes (in dry run, where
+// nothing is recorded, the run's own count is all there is).
+func TestSharedDayLimit(t *testing.T) {
+	s := newSetup(t, config.AddingDryRun, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	s.fake.suggestions = append([]map[string]any{film(1, "Heat")}, show(10, 100, "Dark", 1)...)
+	s.run()
+	view, _ := s.service.View()
+	if len(view.Next) != 2 || !strings.Contains(view.Next[0].Holding, "Dry run") || !strings.Contains(view.Next[1].Holding, "day's limit") {
+		t.Fatalf("next: %+v", view.Next)
+	}
+}

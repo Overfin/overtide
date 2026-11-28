@@ -52,6 +52,7 @@ Overtide decides **when to add what**, and watches what happens. Radarr and Sona
 - **A film not found.** Nothing found for 7 days: the page says so, and Radarr keeps it monitored, to take it when a release appears. A title not out yet waits for its release without its clock running.
 - **Titles a day.** At most so many of Overfin's suggestions are added in 24 hours, in each Radarr or Sonarr root folder given its own number (in its disk's settings on the Storage page), and in all the others together (10 by default; a series counts once). Wishes don't count, and go whatever the series in progress.
 - **Cooldown.** A title that left the libraries in the last 6 months isn't suggested again, whoever removed it: Overfin keeps that history (`/apps/v1/history`).
+- **Skip.** Any title in the Adding page's Next list can be skipped: it isn't added, wish or suggestion, until you undo the skip (the Skipped list). Overfin isn't told.
 - **Room.** Nothing is added to a root folder past its disk's critical threshold, or over its share of the disk (below).
 
 Overtide before this version did much more (its own importer, season-by-season pace, episode searches, upgrades, "Manage all", a webhook in Radarr and Sonarr). At its first run, this one takes away the webhook it made, named "Overtide", and forgets that state. Titles it handled stay in Radarr and Sonarr as they are. Turn Sonarr's **Completed Download Handling** back on (Settings, Download Clients) if you had turned it off for Overtide's importer.
