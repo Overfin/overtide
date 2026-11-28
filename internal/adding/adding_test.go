@@ -438,3 +438,23 @@ func TestDayCountedOnce(t *testing.T) {
 		t.Fatalf("titles: %v", titles)
 	}
 }
+
+// Next lists films and series apart, each its first nextShown: series
+// ranked above every film don't push the films off it.
+func TestNextByKind(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.service.Room = func(string, bool, bool) string { return "Its disk is past its critical threshold" }
+	for i := 1; i <= nextShown+2; i++ {
+		s.fake.suggestions = append(s.fake.suggestions, show(1000+i, 2000+i, "Series "+strconv.Itoa(i), 1)...)
+	}
+	s.fake.suggestions = append(s.fake.suggestions, film(1, "Heat"), film(2, "Ronin"))
+	s.run()
+	view, _ := s.service.View()
+	kinds := map[string]int{}
+	for _, row := range view.Next {
+		kinds[string(row.Kind)]++
+	}
+	if kinds["movie"] != 2 || kinds["series"] != nextShown {
+		t.Fatalf("next: %v", kinds)
+	}
+}

@@ -19,7 +19,8 @@ const (
 	// those skipped (already there, cooling down).
 	wishesMax      = 200
 	suggestionsMax = 400
-	// nextShown is how many titles still to come the page shows.
+	// nextShown is how many titles still to come the page shows, of each
+	// kind: films and series are apart, as Radarr and Sonarr are.
 	nextShown = 10
 )
 
@@ -189,9 +190,16 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 	// their own share one.
 	perRoot := map[string]int{}
 	var next []NextRow
+	shown := map[model.MediaType]int{}
+	show := func(row NextRow) {
+		if shown[row.Kind] < nextShown {
+			shown[row.Kind]++
+			next = append(next, row)
+		}
+	}
 	seen := map[string]bool{}
 	for _, c := range candidates {
-		if !c.Wish && len(next) >= nextShown && added >= AddsPerRun {
+		if !c.Wish && shown[model.Movie] >= nextShown && shown[model.Series] >= nextShown && added >= AddsPerRun {
 			break // wishes come first: none is left out
 		}
 		to, err := service.destination(cfg, c)
@@ -222,14 +230,12 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 		row := NextRow{ID: id, Name: c.Name, Kind: c.Kind, Wish: c.Wish}
 		row.Holding = service.holding(cfg, a, to, c, perRoot, seriesInProgress, dryRun)
 		if row.Holding != "" || (!c.Wish && added >= AddsPerRun) {
-			if len(next) < nextShown {
-				next = append(next, row)
-			}
+			show(row)
 			continue
 		}
 		if dryRun {
 			row.Holding = "Dry run: would be added now"
-			next = append(next, row)
+			show(row)
 		} else {
 			// Skipped while this run went: left out.
 			if _, ok := service.skipped()[id]; ok {
@@ -239,9 +245,7 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 			if err != nil {
 				log.Printf("[adding] adding %q: %v", c.Name, err)
 				row.Holding = "Couldn't be added: " + err.Error()
-				if len(next) < nextShown {
-					next = append(next, row)
-				}
+				show(row)
 				continue
 			}
 			log.Printf("[adding] added %q to %s", title.Name, to.serviceID)

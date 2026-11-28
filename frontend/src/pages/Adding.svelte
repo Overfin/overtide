@@ -110,24 +110,27 @@
     {/if}
   </details>
 
-  <details class="card" open>
-    <summary>Next <Badge kind="plain">{data.next.length}</Badge></summary>
-    {#if data.next.length}
-      <ul class="list next-list">
-        {#each data.next as n (n.id)}
-          <li class="next-row">
-            <div>
-              <span class="name">{n.name}</span> <span class="muted">· {kind(n.kind)}</span>{#if n.wish}{' '}<Badge kind="plain">Wish</Badge>{/if}
-              <div class="muted">{n.holding || 'Waiting its turn'}</div>
-            </div>
-            <Busy small action={() => skip(n.id, n.name)} label={`Skip ${n.name}: it isn't added until you undo it`}>Skip</Busy>
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <Empty>{data.mode === 'off' ? 'Adding is off.' : !data.lastRun ? "Adding hasn't run since Overtide started: its next run fills this list." : 'Nothing waits: every wish and suggestion is added or skipped.'}</Empty>
-    {/if}
-  </details>
+  {#each [{ k: 'movie', label: 'Next films' }, { k: 'series', label: 'Next series' }] as part (part.k)}
+    {@const rows = data.next.filter((n) => n.kind === part.k)}
+    <details class="card" open>
+      <summary>{part.label} <Badge kind="plain">{rows.length}</Badge></summary>
+      {#if rows.length}
+        <ul class="list next-list">
+          {#each rows as n (n.id)}
+            <li class="next-row">
+              <div>
+                <span class="name">{n.name}</span>{#if n.wish}{' '}<Badge kind="plain">Wish</Badge>{/if}
+                <div class="muted">{n.holding || 'Waiting its turn'}</div>
+              </div>
+              <Busy small action={() => skip(n.id, n.name)} label={`Skip ${n.name}: it isn't added until you undo it`}>Skip</Busy>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <Empty>{data.mode === 'off' ? 'Adding is off.' : !data.lastRun ? "Adding hasn't run since Overtide started: its next run fills this list." : 'Nothing waits: every wish and suggestion is added or skipped.'}</Empty>
+      {/if}
+    </details>
+  {/each}
 
   <details class="card">
     <summary>Done, last 30 days <Badge kind="plain">{data.done.length}</Badge></summary>
