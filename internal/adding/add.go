@@ -246,6 +246,11 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 				known[id] = len(titles)
 				titles = append(titles, title)
 			}
+			// Saved at once: a run stopped before its end (a restart) mustn't
+			// lose what it added.
+			if err := service.save(titles); err != nil {
+				log.Printf("[adding] keeping %q: %v", title.Name, err)
+			}
 			if !c.Wish {
 				if err := service.recordStarted(to.root, 1); err != nil {
 					log.Printf("[adding] counting %q toward the day's limit: %v", c.Name, err)

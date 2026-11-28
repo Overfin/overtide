@@ -1,6 +1,7 @@
 package adding
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -366,5 +367,20 @@ func TestSharedDayLimit(t *testing.T) {
 	view, _ := s.service.View()
 	if len(view.Next) != 2 || !strings.Contains(view.Next[0].Holding, "Dry run") || !strings.Contains(view.Next[1].Holding, "day's limit") {
 		t.Fatalf("next: %+v", view.Next)
+	}
+}
+
+// A title is kept the moment it's added, before the run ends: a run
+// stopped midway (a restart) doesn't lose it.
+func TestSavedAsAdded(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = []map[string]any{film(1, "Heat")}
+	cfg := s.service.inv.Config()
+	a := s.service.read(context.Background(), cfg)
+	if _, _, err := s.service.add(context.Background(), cfg, nil, a, false); err != nil {
+		t.Fatal(err)
+	}
+	if titles := s.titles(); titles["Heat"].State != InProgress {
+		t.Fatalf("not kept as added: %v", titles)
 	}
 }
