@@ -43,10 +43,7 @@
   ],
   "adding": {
     "mode": "off",
-    "manage": "own",
-    "searches": 3,
     "titles_per_day": 10,
-    "upgrades_per_day": 0,
     "destinations": []
   },
   "storage": {

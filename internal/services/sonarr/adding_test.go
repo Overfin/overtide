@@ -4,98 +4,101 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/overfin/overtide/internal/services/arr"
-	"sync/atomic"
-	"time"
 )
 
-// Adding sends the lookup back with the folder and profile, tagged, no
-// season monitored and nothing searched; tagging a series that has the tag
-// saves nothing; a season counts as there once it has a file; an unknown
-// TheTVDB ID is "not found".
+// Adding sends the lookup back with the folder and profile, tagged, every
+// season monitored, seasons to come too, and Sonarr's own search for
+// what's missing; an unknown TheTVDB ID is "not found".
 func TestAddingCalls(t *testing.T) {
 	var added map[string]any
-	puts := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/api/v3/series/lookup" && r.URL.Query().Get("term") == "tvdb:1":
-			_, _ = w.Write([]byte(`[{"title":"Show","year":2026,"tvdbId":1,"status":"continuing","seasons":[{"seasonNumber":1}]}]`))
+		case r.URL.Path == "/api/v3/series/lookup" && r.URL.Query().Get("term") == "tvdb:81189":
+			_, _ = w.Write([]byte(`[{"title":"Breaking Bad","year":2008,"tvdbId":81189,"seasons":[{"seasonNumber":1,"monitored":false}]}]`))
 		case r.URL.Path == "/api/v3/series/lookup":
 			_, _ = w.Write([]byte(`[]`))
 		case r.URL.Path == "/api/v3/series" && r.Method == http.MethodPost:
 			_ = json.NewDecoder(r.Body).Decode(&added)
 			_, _ = w.Write([]byte(`{"id":42}`))
-		case r.URL.Path == "/api/v3/series/42" && r.Method == http.MethodGet:
-			_, _ = w.Write([]byte(`{"id":42,"tags":[3],"seasons":[{"seasonNumber":1,"statistics":{"episodeFileCount":2}},{"seasonNumber":2,"statistics":{"episodeFileCount":0}}]}`))
-		case r.URL.Path == "/api/v3/series/42" && r.Method == http.MethodPut:
-			puts++
 		default:
-			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	}))
 	defer server.Close()
 	client := New(server.URL, "key")
-
-	lookup, err := client.LookupSeries(1)
-	if err != nil || lookup.Title != "Show" {
+	lookup, err := client.LookupSeries(81189)
+	if err != nil || lookup.Title != "Breaking Bad" || lookup.Year != 2008 {
 		t.Fatalf("lookup: %#v %v", lookup, err)
 	}
-	if _, err := client.LookupSeries(2); !arr.IsNotFound(err) {
-		t.Fatalf("unknown series: %v", err)
+	if _, err := client.LookupSeries(1); !arr.IsNotFound(err) {
+		t.Fatalf("an unknown series: %v", err)
 	}
-	id, err := client.AddSeries(lookup, "/data/Series", 7, 3)
+	id, err := client.AddSeries(lookup, "/data/Series", 7, 4)
 	if err != nil || id != 42 {
 		t.Fatalf("add: %d %v", id, err)
 	}
 	options, _ := added["addOptions"].(map[string]any)
-	if added["rootFolderPath"] != "/data/Series" || added["qualityProfileId"] != float64(7) || options["monitor"] != "none" || options["searchForMissingEpisodes"] != false || added["title"] != "Show" ||
-		added["monitorNewItems"] != "none" {
+	if added["rootFolderPath"] != "/data/Series" || added["qualityProfileId"] != float64(7) || added["monitored"] != true ||
+		added["monitorNewItems"] != "all" || added["seasonFolder"] != true || added["tvdbId"] != float64(81189) {
 		t.Fatalf("added with %#v", added)
 	}
-	if err := client.TagSeries(42, 3); err != nil || puts != 0 {
-		t.Fatalf("tagging a tagged series: %v, %d saves", err, puts)
+	if options["monitor"] != "all" || options["searchForMissingEpisodes"] != true || options["searchForCutoffUnmetEpisodes"] != false {
+		t.Fatalf("add options: %#v", options)
 	}
-	if err := client.TagSeries(42, 4); err != nil || puts != 1 {
-		t.Fatalf("tagging: %v, %d saves", err, puts)
-	}
-	if has, err := client.SeasonsHaveFiles(42, []int{1}); err != nil || !has {
-		t.Fatalf("season 1: %v %v", has, err)
-	}
-	if has, _ := client.SeasonsHaveFiles(42, []int{1, 2}); has {
-		t.Fatal("season 2 has no file")
+	if tags, _ := added["tags"].([]any); len(tags) != 1 || tags[0] != float64(4) {
+		t.Fatalf("tags: %#v", added["tags"])
 	}
 }
 
-// A refresh still running holds it back; once over, it goes on.
-func TestWaitAdded(t *testing.T) {
-	var asked atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		status := "started"
-		if asked.Add(1) >= 3 {
-			status = "completed"
+// Seasons wanted of a series already there: those monitored (the others as
+// they were), then each searched; the series list with each season's
+// files and wanted episodes; a series removed with its files, never put
+// in the import list exclusions.
+func TestSeriesCalls(t *testing.T) {
+	c, f := sonarrWith(t)
+	f.extra = func(r *http.Request) (int, string, bool) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/v3/command":
+			return 201, `{"id":1}`, true
+		case "GET /api/v3/series":
+			return 200, `[{"id":5,"tvdbId":81189,"status":"ended","seasons":[{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":7,"episodeCount":7}},{"seasonNumber":2,"monitored":true,"statistics":{"episodeFileCount":2,"episodeCount":13,"nextAiring":"2027-01-01T00:00:00Z"}}]}]`, true
+		case "DELETE /api/v3/series/5":
+			return 200, `{}`, true
 		}
-		json.NewEncoder(w).Encode([]map[string]any{
-			{"name": "RefreshSeries", "status": "started", "body": map[string]any{"seriesIds": []int{99}}},
-			{"name": "RssSync", "status": "started", "body": map[string]any{}},
-			{"name": "RefreshSeries", "status": status, "body": map[string]any{"seriesIds": []int{7}}},
-		})
-	}))
-	defer server.Close()
-	New(server.URL, "k").WaitAdded(7)
-	if asked.Load() != 3 {
-		t.Errorf("asked %d times, want until it completed, 3", asked.Load())
+		return 0, "", false
 	}
-}
-
-// A Sonarr that can't say doesn't hold anything up.
-func TestWaitAddedUnknown(t *testing.T) {
-	server := httptest.NewServer(http.NotFoundHandler())
-	defer server.Close()
-	started := time.Now()
-	New(server.URL, "k").WaitAdded(7)
-	if time.Since(started) > time.Second {
-		t.Errorf("waited %s", time.Since(started))
+	if err := c.WantSeasons(5, []int{2}); err != nil {
+		t.Fatal(err)
+	}
+	if f.seasonMonitored(1) != true || f.seasonMonitored(2) != true {
+		t.Errorf("seasons: 1 %v, 2 %v", f.seasonMonitored(1), f.seasonMonitored(2))
+	}
+	f.mu.Lock()
+	last := f.bodies[len(f.bodies)-1]
+	f.mu.Unlock()
+	calls := f.took()
+	if !slices.Equal(calls, []string{"GET /api/v3/series/5", "PUT /api/v3/series/5", "POST /api/v3/command"}) {
+		t.Errorf("calls: %v", calls)
+	}
+	if last["name"] != "SeasonSearch" || last["seriesId"] != float64(5) || last["seasonNumber"] != float64(2) {
+		t.Errorf("search: %v", last)
+	}
+	all, err := c.AllSeries()
+	if err != nil || len(all) != 1 || all[0].TVDBID != 81189 || len(all[0].Seasons) != 2 ||
+		all[0].Seasons[1].Statistics.Files != 2 || all[0].Seasons[1].Statistics.Wanted != 13 || all[0].Seasons[1].Statistics.NextAiring == nil {
+		t.Fatalf("series: %+v %v", all, err)
+	}
+	f.took()
+	if err := c.DeleteSeries(5); err != nil {
+		t.Fatal(err)
+	}
+	calls = f.took()
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "DELETE /api/v3/series/5?") || !strings.Contains(calls[0], "deleteFiles=true") || !strings.Contains(calls[0], "addImportListExclusion=false") {
+		t.Errorf("delete: %v", calls)
 	}
 }

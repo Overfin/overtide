@@ -21,10 +21,10 @@ func TestNormalizeTorrentStatusMigratesLegacyStates(t *testing.T) {
 
 // Adding's tags read whatever their case; keep has no other name.
 func TestTagNames(t *testing.T) {
-	if !HasTag([]string{"Overtide-Added"}, TagAdded) || !IsManagedTag("overtide-found") || IsManagedTag("overswell-found") {
-		t.Fatal("a managed tag not recognized, or a former name read")
+	if !HasTag([]string{"Overtide-Added"}, TagAdded) || HasTag([]string{"overswell-added"}, TagAdded) {
+		t.Fatal("an adding tag not recognized, or a former name read")
 	}
-	if !HasLabel([]int{7}, map[int]string{7: "overtide-ignore"}, TagIgnore) || HasTag([]string{"overswell-keep"}, TagKeep) {
-		t.Fatal("ignore not recognized, or keep given another name")
+	if HasTag([]string{"overswell-keep"}, TagKeep) {
+		t.Fatal("keep given another name")
 	}
 }

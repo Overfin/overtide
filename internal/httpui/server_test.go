@@ -259,10 +259,10 @@ func TestTaskGroupsHidesUnconfiguredServices(t *testing.T) {
 		t.Fatalf("expected an Overfin group once configured, got %#v", groups)
 	}
 
-	// Adding's tasks have their own group, whenever they're registered.
-	all = append(all, tasks.Status{ID: addingOverfinTaskID, Name: "Overfin's suggestions"}, tasks.Status{ID: addingTaskID, Name: "Try the titles"})
+	// Adding's task has its own group, whenever it's registered.
+	all = append(all, tasks.Status{ID: addingTaskID, Name: "Adding"})
 	groups = server.taskGroups(all)
-	if len(groups) != 3 || groups[1].Name != "Adding" || len(groups[1].Tasks) != 2 || groups[1].Tasks[0].ID != addingOverfinTaskID {
+	if len(groups) != 3 || groups[1].Name != "Adding" || len(groups[1].Tasks) != 1 || groups[1].Tasks[0].ID != addingTaskID {
 		t.Fatalf("expected an Adding group, got %#v", groups)
 	}
 }

@@ -1,63 +1,56 @@
-// What the API sends for adding: the Adding page, its live panel, imports,
-// destinations and the adding settings.
+// What the API sends for adding: the Adding page, the destinations and the
+// adding settings.
 
-export interface AddingRow {
-  title: string;
+/** AddedTitle is a title Overtide added, or a wish it asked for. */
+export interface AddedTitle {
+  serviceId: string;
+  key: string;
+  kind: 'movie' | 'series';
+  name: string;
   year?: number;
-  kind: 'film' | 'series';
-  source: string;
-  when?: string;
-  result: string;
-  dryRun: boolean;
-  /** id names it for POST /api/adding/remove; removable: not downloading. */
-  id: string;
-  removable: boolean;
+  arrId: number;
+  ours: boolean;
+  wish?: boolean;
+  /** seasons: only these were wanted (a wish for a series already there). */
+  seasons?: number[];
+  state: 'in progress' | 'not out' | 'complete' | 'not found' | 'kept' | 'removed' | 'gone';
+  have: number;
+  wanted: number;
+  downloading?: boolean;
+  releaseAt?: string;
+  addedAt: string;
+  progressAt: string;
+  doneAt?: string;
+  why?: string;
 }
 
-export interface AddingGroup {
-  state: string;
-  rows: AddingRow[];
-  count: number;
+/** NextRow is a title still to come; holding, why it isn't added now. */
+export interface NextRow {
+  name: string;
+  kind: 'movie' | 'series';
+  wish: boolean;
+  holding?: string;
 }
 
-export interface Adding {
+export interface AddingDay {
+  root: string;
+  titles: number;
+  titlesPerDay: number;
+  shared: boolean;
+}
+
+export interface AddingPage {
   mode: string;
-  manage: string;
-  searches: number;
-  groups: AddingGroup[];
-  sources: { source: string; count: number }[];
-  total: number;
-  matching: number;
-  nextRead?: string;
-  nextRun?: string;
+  lastRun?: string;
   lastError?: string;
-}
-
-export interface Now {
-  doing: string;
-  detail?: string;
-  since?: string;
+  inProgress: AddedTitle[];
+  next: NextRow[];
+  done: AddedTitle[];
+  seriesAtOnce: number;
+  seriesInProgress: number;
   running: boolean;
-  searches: number;
-  budget: number;
-  dryRun: boolean;
-  downloads: { title: string; kind: string; status: string; done?: string; percent: number; queued: boolean }[];
-  holding: string[];
-  next: { title: string; kind: string; when: string }[];
-}
-
-export interface Summary {
-  at: string;
-  dryRun: boolean;
-  tagged: number;
-  unmonitored: number;
-  seriesTaken: number;
-  filmsQueued: number;
-  episodesWanted: number;
-  seasons: number;
-  following: number;
-  monitored: number;
-  error?: string;
+  nextRun?: string;
+  days: AddingDay[];
 }
 
 export interface Destination {
@@ -87,64 +80,9 @@ export interface DestinationOptions {
   current?: DestinationChoices;
 }
 
-export interface WaitingFile {
-  path: string;
-  why: string;
-}
-
-export interface WaitingImport {
-  serviceId: string;
-  downloadId: string;
-  series: string;
-  release: string;
-  grabbedAt: string;
-  files: WaitingFile[];
-  /** The torrent client doesn't have it: none of its files is imported. */
-  notInClient?: boolean;
-}
-
-export interface EpisodeOption {
-  id: number;
-  season: number;
-  episode: number;
-  title: string;
-  /** translated: TMDB's name in the server's language. */
-  translated?: string;
-  airDate?: string;
-  /** runtime: TMDB's, in minutes. */
-  runtime?: number;
-}
-
-/** Meaning is what a file's number means in one order. */
-export interface Meaning {
-  order: string;
-  season: number;
-  episode: number;
-  title?: string;
-  translated?: string;
-  airDate?: string;
-  runtime?: number;
-  missing?: boolean;
-}
-
-export interface FileFacts {
-  /** seconds: how long the file lasts, absent when it can't be read. */
-  seconds?: number;
-  meanings: Meaning[];
-}
-
-export interface ImportOptions {
-  episodes: EpisodeOption[];
-  guesses: Record<string, number[]>;
-  files: Record<string, FileFacts>;
-}
-
 export interface AddingSettings {
   mode: string;
-  manage: string;
-  searches: number;
-  summary?: Summary;
+  titlesPerDay: number;
+  seriesAtOnce: number;
   destinations: Destination[];
-  eventsUrl: string;
-  eventsProblem?: string;
 }

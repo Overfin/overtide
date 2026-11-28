@@ -6,9 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
-
-	"github.com/overfin/overtide/internal/services/arr"
 )
 
 func TestAddImportListExclusion(t *testing.T) {
@@ -129,22 +126,5 @@ func TestInventoryCarriesSonarrsTMDBID(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].TMDBID != 118085 || items[0].TVDBID != 367715 {
 		t.Fatalf("expected both IDs from Sonarr, got %#v", items)
-	}
-}
-
-// A big download's list takes Sonarr long: it mustn't look like no list.
-func TestDownloadFilesWaitsLonger(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("seriesId") != "" {
-			t.Error("a series ID makes Sonarr list the series' folder")
-		}
-		time.Sleep(50 * time.Millisecond)
-		w.Write([]byte(`[{"path":"/d/a.mkv"}]`))
-	}))
-	t.Cleanup(srv.Close)
-	client := &Client{arr.New("Sonarr", srv.URL, "k").WithTimeout(10 * time.Millisecond)}
-	files, err := client.DownloadFiles("D")
-	if err != nil || len(files) != 1 {
-		t.Fatalf("%v, %v", files, err)
 	}
 }

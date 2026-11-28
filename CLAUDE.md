@@ -3,10 +3,11 @@
 Overtide is the library side of Overfin: it reads each title's value from
 Overfin (its apps API, `/apps/v1/titles`), weighs it against what only it
 knows (files, hardlinks, torrents, disk space), and decides what the server
-keeps and removes. It also adds: Overfin's wishes and suggestions, through
-Radarr and Sonarr (internal/adding deciding, internal/sonarrdriver and
-internal/radarrdriver doing the arr mechanics), only while the disk has room
-(inventory.Room). Adding was a separate app, Overswell, until 2026-11.
+keeps and removes. It also decides what to add: Overfin's wishes and
+suggestions, handed to Radarr and Sonarr whole with their own search
+(internal/adding), only while the disk has room (inventory.Room). Overtide
+never searches, imports, upgrades or changes monitoring itself: Radarr and
+Sonarr do. Adding was a separate app, Overswell, until 2026-11.
 Built from Stewarr 0.5.0, which stays a project of its own. MIT, public,
 part of the Overfin project: it works the way Overfin's server does.
 

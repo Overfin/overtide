@@ -245,19 +245,6 @@ type Values struct {
 	Places  map[int]map[int]int
 }
 
-// LibraryValues reads the scores of what the libraries have, films by
-// TMDB ID and seasons by TheTVDB ID. Without an Overfin, it's empty.
-func (client *Client) LibraryValues() (Values, error) {
-	if client.base == "" || client.key == "" {
-		return Values{Films: map[int]float64{}, Seasons: map[int]map[int]float64{}}, nil
-	}
-	scores, err := client.Fetch()
-	if err != nil {
-		return Values{Films: map[int]float64{}, Seasons: map[int]map[int]float64{}}, err
-	}
-	return Values{Films: scores.movies, Seasons: scores.seasonsByTVDB, Places: scores.placesByTVDB}, nil
-}
-
 // Suggestions are at most max of the titles the libraries lack, in the
 // order Overfin says to add them (list=suggestions: its picks by value). A
 // series comes once, at its first season's place.
@@ -529,19 +516,6 @@ type OrderEpisode struct {
 	Name       string `json:"name"`
 	Translated string `json:"translated"`
 	Runtime    int    `json:"runtime"` // minutes, 0 when TMDB doesn't know
-}
-
-// EpisodeOrders asks Overfin what TMDB says of a series' episodes. nil
-// without an error when Overfin isn't connected.
-func (client *Client) EpisodeOrders(tmdbID int) (*EpisodeOrders, error) {
-	if client.base == "" || client.key == "" {
-		return nil, nil
-	}
-	var answer EpisodeOrders
-	if err := client.get("/apps/v1/episode-orders", url.Values{"tmdbId": {strconv.Itoa(tmdbID)}}, &answer); err != nil {
-		return nil, err
-	}
-	return &answer, nil
 }
 
 // Server asks which Overfin answers: its version (GET /apps/v1/server).

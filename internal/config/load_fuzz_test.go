@@ -30,8 +30,7 @@ func FuzzLoad(f *testing.F) {
 			for folder := range threshold.Folders {
 				folders = append(folders, folder)
 				cfg.TitlesPerDayFor(folder)
-				cfg.UpgradesPerDayFor(folder)
-				cfg.FolderLimits(folder, 3, 1)
+				cfg.FolderTitles(folder, 3)
 			}
 			roots[path] = append(threshold.Roots, folders...)
 			threshold.SharesOn()
@@ -44,7 +43,5 @@ func FuzzLoad(f *testing.F) {
 			SyncDeviceRegistry(cfg, paths[1:], roots)
 		}
 		cfg.Adding.PerDay()
-		cfg.Adding.SearchesPerRun()
-		cfg.Adding.ManagesAll()
 	})
 }

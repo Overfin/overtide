@@ -1,0 +1,364 @@
+package adding
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+
+	"github.com/overfin/overtide/internal/config"
+	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/services/arr"
+	"github.com/overfin/overtide/internal/services/overfin"
+)
+
+const (
+	// wishesMax and suggestionsMax are how many wishes and suggestions are
+	// read: Overfin's most for wishes; for suggestions, enough to get past
+	// those skipped (already there, cooling down).
+	wishesMax      = 200
+	suggestionsMax = 400
+	// nextShown is how many titles still to come the page shows.
+	nextShown = 10
+)
+
+// candidate is a title Overfin would like added: a wish, or a suggestion.
+type candidate struct {
+	overfin.Missing
+	Wish bool
+}
+
+// NextRow is a title still to come, for the page: what holds it back, ""
+// when it's only waiting its turn.
+type NextRow struct {
+	Name string          `json:"name"`
+	Kind model.MediaType `json:"kind"`
+	Wish bool            `json:"wish"`
+	// Holding is why it isn't added now, "" when nothing does but its turn.
+	Holding string `json:"holding,omitempty"`
+}
+
+// where is where a candidate goes: its service, root folder and quality
+// profile, and its key there.
+type where struct {
+	serviceID string
+	root      string
+	profile   int
+	key       string
+}
+
+// destination is where a candidate goes, as the Adding settings say
+// (config.DestinationFor), else the first Radarr or Sonarr with its only
+// root folder and quality profile. False when it can't go anywhere: no
+// such service, or a series Overfin knows no TheTVDB ID for (Sonarr needs
+// it).
+func (service *Service) destination(cfg config.Config, c candidate) (where, error) {
+	serviceType, key := "radarr", movieKey(c.TMDB)
+	if c.Kind == model.Series {
+		if c.TVDB <= 0 {
+			return where{}, fmt.Errorf("overfin knows no TheTVDB ID for it, which Sonarr needs")
+		}
+		serviceType, key = "sonarr", seriesKey(c.TVDB)
+	}
+	if d, ok := cfg.DestinationFor(serviceType, c.Categories); ok {
+		return where{d.ServiceID, d.RootFolder, d.QualityProfileID, key}, nil
+	}
+	services := cfg.ServicesOfType(serviceType)
+	if len(services) == 0 {
+		return where{}, fmt.Errorf("no %s", map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"}[serviceType])
+	}
+	client, err := service.arrClient(services[0].ID)
+	if err != nil {
+		return where{}, err
+	}
+	root, profile, err := client.Destination()
+	if err != nil {
+		return where{}, err
+	}
+	return where{services[0].ID, root, profile, key}, nil
+}
+
+func (service *Service) arrClient(id string) (*arr.Client, error) {
+	if r, err := service.inv.RadarrClient(id); err == nil {
+		return r.Client, nil
+	}
+	s, err := service.inv.SonarrClient(id)
+	if err != nil {
+		return nil, err
+	}
+	return s.Client, nil
+}
+
+// candidates are the wishes, in Overfin's turns, then its suggestions, in
+// its order. The suggestions (and what left the libraries, their
+// cooldown) are read every ReadEvery, the wishes every run. If Overfin
+// can't be read, the run adds nothing it would have needed it for.
+func (service *Service) candidates(ctx context.Context, cfg config.Config) ([]candidate, error) {
+	client := service.inv.OverfinClient().WithContext(ctx)
+	var problems []error
+	wishes, err := client.Wishes(wishesMax)
+	if err != nil {
+		problems = append(problems, fmt.Errorf("overfin's wishes (its key needs \"Wishes to fetch\"): %w", err))
+	}
+	if service.suggestedAt.IsZero() || service.now().Sub(service.suggestedAt) >= ReadEvery {
+		suggested, err := client.Suggestions(suggestionsMax)
+		if err != nil {
+			problems = append(problems, fmt.Errorf("overfin's suggestions: %w", err))
+		} else {
+			service.suggested, service.suggestedAt = nil, service.now()
+			for _, m := range suggested {
+				service.suggested = append(service.suggested, candidate{Missing: m})
+			}
+			service.recordLeft(ctx, cfg)
+		}
+	}
+	out := make([]candidate, 0, len(wishes)+len(service.suggested))
+	for _, m := range wishes {
+		out = append(out, candidate{Missing: m, Wish: true})
+	}
+	return append(out, service.suggested...), errors.Join(problems...)
+}
+
+// recordLeft keeps in the history every title that left the libraries
+// within Cooldown, as Overfin's history has it, at its last departure: it
+// isn't taken from the suggestions again before the cooldown ends,
+// whoever removed it. A film counts for every Radarr, a series for every
+// Sonarr. If Overfin can't say, the history stays as it was.
+func (service *Service) recordLeft(ctx context.Context, cfg config.Config) {
+	left, err := service.inv.OverfinClient().WithContext(ctx).LeftSince(service.now().Add(-Cooldown))
+	if err != nil {
+		log.Printf("[adding] what left the libraries, from Overfin (its key needs \"What came and went\"): %v", err)
+		return
+	}
+	history := service.times(historyKey)
+	for id, at := range history {
+		if service.now().Sub(at) > Cooldown {
+			delete(history, id)
+		}
+	}
+	for _, title := range left {
+		serviceType, key := "radarr", movieKey(title.ID)
+		if title.Kind == model.Series {
+			serviceType, key = "sonarr", seriesKey(title.ID)
+		}
+		for _, svc := range cfg.ServicesOfType(serviceType) {
+			id := svc.ID + "|" + key
+			if at, ok := history[id]; !ok || title.At.After(at) {
+				history[id] = title.At
+			}
+		}
+	}
+	if err := service.saveTimes(historyKey, history); err != nil {
+		log.Printf("[adding] keeping what left the libraries: %v", err)
+	}
+}
+
+// add adds the next titles, in order, and says what's still to come. A
+// wish goes whatever the day's limit and the series in progress, only a
+// disk without room stops it; a suggestion also waits for the day's limit
+// of its root folder and, for a series, a free place among SeriesAtOnce.
+// A wish for a title Radarr or Sonarr already has, without its files, has
+// it monitored and searched for; a suggestion already there is skipped. In
+// dry run nothing is added: the page says what would be.
+func (service *Service) add(ctx context.Context, cfg config.Config, titles []Title, a arrs, dryRun bool) ([]Title, []NextRow, error) {
+	if cfg.Overfin.URL == "" {
+		return titles, nil, nil
+	}
+	candidates, readErr := service.candidates(ctx, cfg)
+	now := service.now()
+	known := map[string]int{}
+	seriesInProgress := 0
+	for i, title := range titles {
+		known[title.id()] = i
+		if title.Kind == model.Series && title.State == InProgress && !title.Wish {
+			seriesInProgress++
+		}
+	}
+	history, avoid := service.times(historyKey), service.times(avoidKey)
+	added := 0
+	perRoot := map[string]int{} // added this run, toward the day's limit
+	var next []NextRow
+	seen := map[string]bool{}
+	for _, c := range candidates {
+		if len(next) >= nextShown && added >= AddsPerRun {
+			break
+		}
+		to, err := service.destination(cfg, c)
+		if err != nil {
+			if c.Wish {
+				log.Printf("[adding] wish %q: %v", c.Name, err)
+			}
+			continue
+		}
+		id := to.serviceID + "|" + to.key
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if i, ok := known[id]; ok && (titles[i].State.active() || titles[i].State == Complete || titles[i].State == Kept || !c.Wish) {
+			continue // already added, or done with and only suggested
+		}
+		if !c.Wish && (now.Sub(history[id]) < Cooldown || now.Before(avoid[id])) {
+			continue
+		}
+		have, there := service.present(a, to, c)
+		if there && (have || !c.Wish) {
+			continue // Radarr or Sonarr has it: theirs
+		}
+		row := NextRow{Name: c.Name, Kind: c.Kind, Wish: c.Wish}
+		row.Holding = service.holding(cfg, a, to, c, perRoot, seriesInProgress, dryRun)
+		if row.Holding != "" || added >= AddsPerRun {
+			if len(next) < nextShown {
+				next = append(next, row)
+			}
+			continue
+		}
+		if dryRun {
+			row.Holding = "Dry run: would be added now"
+			next = append(next, row)
+		} else {
+			title, err := service.addOne(ctx, a, to, c, there)
+			if err != nil {
+				log.Printf("[adding] adding %q: %v", c.Name, err)
+				row.Holding = "Couldn't be added: " + err.Error()
+				if len(next) < nextShown {
+					next = append(next, row)
+				}
+				continue
+			}
+			log.Printf("[adding] added %q to %s", title.Name, to.serviceID)
+			if i, ok := known[id]; ok {
+				titles[i] = title
+			} else {
+				known[id] = len(titles)
+				titles = append(titles, title)
+			}
+			if !c.Wish {
+				if err := service.recordStarted(to.root, 1); err != nil {
+					log.Printf("[adding] counting %q toward the day's limit: %v", c.Name, err)
+				}
+			}
+		}
+		added++
+		if !c.Wish {
+			perRoot[to.root]++
+			if c.Kind == model.Series {
+				seriesInProgress++
+			}
+		}
+	}
+	return titles, next, readErr
+}
+
+// present reports whether Radarr or Sonarr has the candidate, and if so
+// whether it has what's wanted of it: a film its file, a series the
+// seasons wished (every aired episode), or any file at all for a
+// suggestion.
+func (service *Service) present(a arrs, to where, c candidate) (have, there bool) {
+	if c.Kind == model.Movie {
+		state, ok := a.radarrs[to.serviceID]
+		if !ok {
+			return false, true // unknown: never added twice
+		}
+		movie, there := state.byTMDB[c.TMDB]
+		return there && movie.HasFile, there
+	}
+	state, ok := a.sonarrs[to.serviceID]
+	if !ok {
+		return false, true
+	}
+	series, there := state.byTVDB[c.TVDB]
+	if !there {
+		return false, false
+	}
+	if !c.Wish {
+		return true, true
+	}
+	got, wanted, _ := progress(series, c.Seasons)
+	return wanted > 0 && got >= wanted, true
+}
+
+// holding is why the candidate can't be added now, "" when it can.
+func (service *Service) holding(cfg config.Config, a arrs, to where, c candidate, perRoot map[string]int, seriesInProgress int, dryRun bool) string {
+	if _, ok := a.errs[to.serviceID]; ok {
+		return "Its service couldn't be read"
+	}
+	if service.Room != nil {
+		if why := service.Room(to.root, dryRun); why != "" {
+			return why
+		}
+	}
+	if c.Wish {
+		return ""
+	}
+	if ok, until := service.DailyLimit(to.root, perRoot[to.root]+1); !ok {
+		if until.IsZero() {
+			return fmt.Sprintf("The day's limit of %d titles in %s is reached", cfg.TitlesPerDayFor(service.rootOf(to.root)), to.root)
+		}
+		return fmt.Sprintf("The day's limit of %d titles in %s is reached, until %s", cfg.TitlesPerDayFor(service.rootOf(to.root)), to.root, until.Local().Format("15:04"))
+	}
+	if c.Kind == model.Series && seriesInProgress >= SeriesAtOnce {
+		return fmt.Sprintf("%d series are in progress already: it starts when one is done", SeriesAtOnce)
+	}
+	return ""
+}
+
+// addOne adds the candidate (or, a wish for a title already there, has it
+// monitored and searched for), tagged overtide-requested for a wish,
+// overtide-added else.
+func (service *Service) addOne(ctx context.Context, a arrs, to where, c candidate, there bool) (Title, error) {
+	now := service.now()
+	tag := model.TagAdded
+	if c.Wish {
+		tag = model.TagRequested
+	}
+	title := Title{ServiceID: to.serviceID, Key: to.key, Kind: c.Kind, Name: c.Name, State: InProgress, AddedAt: now, ProgressAt: now}
+	if c.Wish {
+		title.Wish, title.WishTMDB, title.WishSeasons = true, c.TMDB, slices.Clone(c.Seasons)
+	}
+	if c.Kind == model.Movie {
+		state := a.radarrs[to.serviceID]
+		client := state.client.WithContext(ctx)
+		if there {
+			movie := state.byTMDB[c.TMDB]
+			title.ArrID = movie.ID
+			return title, client.WantMovie(movie.ID)
+		}
+		lookup, err := client.LookupMovie(c.TMDB)
+		if err != nil {
+			return title, err
+		}
+		tagID, err := client.EnsureTag(tag)
+		if err != nil {
+			return title, err
+		}
+		title.Year, title.Ours = lookup.Year, true
+		if title.Name == "" {
+			title.Name = lookup.Title
+		}
+		title.ArrID, err = client.AddMovie(lookup, to.root, to.profile, tagID)
+		return title, err
+	}
+	state := a.sonarrs[to.serviceID]
+	client := state.client.WithContext(ctx)
+	if there {
+		series := state.byTVDB[c.TVDB]
+		title.ArrID, title.Seasons = series.ID, slices.Clone(c.Seasons)
+		return title, client.WantSeasons(series.ID, c.Seasons)
+	}
+	lookup, err := client.LookupSeries(c.TVDB)
+	if err != nil {
+		return title, err
+	}
+	tagID, err := client.EnsureTag(tag)
+	if err != nil {
+		return title, err
+	}
+	title.Year, title.Ours = lookup.Year, true
+	if title.Name == "" {
+		title.Name = lookup.Title
+	}
+	title.ArrID, err = client.AddSeries(lookup, to.root, to.profile, tagID)
+	return title, err
+}

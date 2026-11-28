@@ -30,7 +30,7 @@ func (server *Server) taskGroups(all []tasks.Status) []taskGroup {
 		groups = append(groups, taskGroup{Name: "Library & Storage", Tasks: core})
 	}
 	var adding []tasks.Status
-	for _, id := range []string{addingOverfinTaskID, addingTaskID} {
+	for _, id := range []string{addingTaskID} {
 		if status, ok := byID[id]; ok {
 			adding = append(adding, status)
 		}

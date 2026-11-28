@@ -15,7 +15,8 @@ Words used below:
 - **removal** is what deletes titles and torrents to free disk space: by
   hand from the Plan page, or by automatic removal;
 - **a plan** is what removal proposes before deleting anything;
-- **adding** is what fetches titles (wishes, suggestions, upgrades).
+- **adding** is what decides which titles go to Radarr and Sonarr (wishes,
+  suggestions); they fetch them.
 
 ## Rules
 
@@ -26,8 +27,7 @@ Words used below:
 2. Open to anyone who reaches the port:
    - the panel's own files (they hold no data, and show the sign-in page);
    - `/healthz` (it answers `ok`);
-   - `/api/session`, `/api/setup` and `/api/login`, what signing in needs;
-   - `/events/arr`, which needs the webhook's secret instead (rule 17).
+   - `/api/session`, `/api/setup` and `/api/login`, what signing in needs.
 
    Every other `/api/` and `/ui/` route needs a valid session. Without a
    database, none of them answers.
@@ -79,8 +79,6 @@ Words used below:
     browser asking first.
 11. The panel's JSON bodies are read up to 1 MB, and unknown fields are
     refused.
-    - Exception: Radarr's and Sonarr's events (rule 17) carry many fields
-      Overtide doesn't read; it reads only the event's type.
 12. Every answer carries a Content-Security-Policy allowing only
     Overtide's own files (no inline script, no frames around it),
     `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and
@@ -92,47 +90,29 @@ Words used below:
 
 ### Calls to other services
 
-14. Overtide calls only: the addresses set under Services, and, before
-    grabbing a whole season, the `.torrent` links (http or https) of up to
-    five releases Sonarr's search found, to read their file lists.
+14. Overtide calls only the addresses set under Services.
 15. It follows a redirect only to the same host and port (or from http to
     https on their usual ports), never from https to http, and only with
     the same method. Every call has a timeout: 20 seconds for Radarr and
-    Sonarr, 30 for Prowlarr, qBittorrent and Overfin, 40 for a `.torrent`.
-    Answers are read up to 512 MB, a `.torrent` up to 20 MB, error bodies up
-    to 64 KB. A failed call says where it was sent.
-    - Exception: a failed `.torrent` fetch doesn't name its address, which
-      may hold a tracker's key.
+    Sonarr, 30 for Prowlarr, qBittorrent and Overfin. Answers are read up to
+    512 MB, error bodies up to 64 KB. A failed call says where it was sent.
 
 ### Overfin
 
 16. Overtide reads Overfin with a key made in Overfin's control panel
     (Apps), sent as a bearer token and kept in `config.json`. With it,
     Overtide reads Overfin's scores, what Overfin suggests adding, what left
-    the libraries, categories, wishes, episode orders and the server's
+    the libraries, categories, wishes and the server's
     name; the one thing it writes is what became of each wish. Overfin
     decides what the key may read.
 
-### The Radarr and Sonarr webhook
+### Radarr's and Sonarr's events
 
-17. With adding on (not in dry run) and "Everything in Radarr and Sonarr"
-    managed, each Radarr and Sonarr gets a webhook named "Overtide", which
-    signs in by HTTP Basic authentication with the user `overtide` and a
-    random 32-byte secret. The secret is made once, kept in Overtide's
-    database, and written into Radarr's and Sonarr's Connect settings. An
-    event without the right secret (compared in constant time) is refused;
-    its body is read up to 1 MB.
-18. An event can only start the adding run at once (a title was added).
-    Nothing else in it is read: the run asks Radarr and Sonarr what they
-    hold, and keeps every limit a scheduled run has. The arrs send the
-    secret as their webhook is set up: in clear when its address is
-    `http://`.
-    - Finding its own address, Overtide has Radarr or Sonarr send a test
-      event to each address it may have, one at a time, each signed with a
-      random token of its own instead of the secret: an address tried may
-      be another server's. A token gets in only a test event, only while
-      its try lasts. The secret is then written only to the address whose
-      token came back.
+17. Overtide makes no webhook in Radarr or Sonarr and takes no event from
+    them: adding reads their titles and queues every 5 minutes.
+18. At its first run, Overtide deletes the Connect entry an older Overtide
+    made in each Radarr and Sonarr (named "Overtide", sending to
+    `/events/arr`), and no other.
 
 ### What removal deletes, and what holds it back
 
@@ -200,23 +180,16 @@ Words used below:
 ### What adding deletes
 
 27. Adding has its own switch (off by default, dry run, on), apart from
-    removal's dry run. On, it deletes in two cases:
-    - a download of one of Overtide's titles that hasn't moved for 48 hours
-      is removed from Radarr's or Sonarr's queue with its data, and its
-      release blocklisted;
-    - a whole-season pack replaces a season's files only when none of the
-      pack's files is of a lower quality, in the series' profile, than the
-      season's worst file. When those qualities can't be read, no pack is
-      taken.
-    Adding and removals never change the files at the same time: each of
-    adding's imports and each download it gives up waits for a removal
-    under way, and a removal waits for the one under way. The rest of
-    adding's run doesn't hold a removal back.
-28. Overtide's titles are those adding brought in (tagged `overtide-added`),
-    and with "Everything in Radarr and Sonarr" managed, every title in
-    Radarr and Sonarr not tagged `overtide-ignore`.
-    - Exception: a stalled download is given up even for a title tagged
-      `overtide-keep`.
+    removal's dry run. On, it asks Radarr and Sonarr to add titles, and to
+    monitor and search for wished titles they have without their files. It
+    deletes in one case only: a series it added itself that stopped
+    progressing (no new episode for 7 days, 21 with a download in the
+    queue) before its first season was complete is removed from Sonarr
+    with its files. Never in dry run, never one tagged `overtide-keep`,
+    never one Overtide didn't add, and never while a removal changes the
+    files: each waits for the other.
+28. Overtide's titles are those adding brought in (tagged `overtide-added` or
+    `overtide-requested`).
 
 ### Files on disk
 
@@ -225,7 +198,7 @@ Words used below:
     Overtide writes it readable by its own user only (0600), on every save
     (a temporary file, made 0600, renamed over it), and creates its folder
     0700 when it's missing.
-30. Overtide's database (with the webhook's secret) and its logs are its
+30. Overtide's database and its logs are its
     user's alone: their folders 0700, their files 0600, set again at every
     start.
     - Exception: a folder another user owns (the operator's choice) is left

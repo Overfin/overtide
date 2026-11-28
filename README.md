@@ -7,7 +7,7 @@
 Overfin knows your titles and your people: what they watch, ask for and like, and what's worth having that you don't have yet. Overtide knows what Overfin can't see: your disks, the files on them, the hardlinks between your library and your torrents, and what each torrent is doing. Together they keep a library that evolves toward the people using it:
 
 - **Removing.** When a disk goes over its target, Overtide removes the titles Overfin values least, with every torrent that shares their files.
-- **Adding.** Overtide asks Overfin what people wished for and what's worth adding, and brings it in through Radarr and Sonarr, a few searches at a time, within your trackers' limits, and only while the disk has room.
+- **Adding.** Overtide asks Overfin what people wished for and what's worth adding, and decides when each title goes to Radarr or Sonarr, only while the disk has room. Radarr and Sonarr do the rest: searching, downloading, importing, upgrading.
 
 Overfin decides; Overtide manages. Radarr, Sonarr and qBittorrent keep doing their jobs, and Overtide works through them, never behind their backs.
 
@@ -25,7 +25,7 @@ curl -fsSL -o .env https://raw.githubusercontent.com/overfin/overtide/main/deplo
 docker compose up -d
 ```
 
-Open the machine's address on port 8088 and create the admin account. Then, under **Services**, add Radarr, Sonarr, qBittorrent, and Overfin: its control panel address, and a key made there under **Apps** with **Values** ticked (and, for adding, **What came and went**, **Wishes to fetch**, and **Categories and episode orders**). Prowlarr is optional: with it, searches are paced by your trackers' limits. Adding is off until you switch it on in **Settings**: off (nothing searched for; downloads still imported, wrong imports put right; switched off, what Overtide monitored without its file yet, films waiting for their release and its series' episodes airing, is unmonitored once, so Radarr and Sonarr stop grabbing it), dry run (reads only, changes nothing), on. [`deploy/README.md`](deploy/README.md) has the details.
+Open the machine's address on port 8088 and create the admin account. Then, under **Services**, add Radarr, Sonarr, qBittorrent, and Overfin: its control panel address, and a key made there under **Apps** with **Values** ticked (and, for adding, **What came and went**, **Wishes to fetch**, and **Categories and episode orders**). Adding is off until you switch it on in **Settings**: off (nothing added), dry run (reads only: the Adding page says what would be added), on. Radarr's and Sonarr's own importing (Sonarr's **Completed Download Handling**) must be on: Overtide doesn't import. [`deploy/README.md`](deploy/README.md) has the details.
 
 Images are published for amd64 and arm64 at `ghcr.io/overfin/overtide`, with a signed attestation of how they were built.
 
@@ -41,84 +41,20 @@ Overfin values a title the same way whether it's on the server or not, and a tit
 
 ## Adding
 
-- **One source: Overfin.** What people wished for in Overfin comes first, in the turns Overfin gives (each account in turn, never who), read at every run; Overtide tells Overfin what became of each (downloading, not found until its next try, not out yet), and a wish no one wants any more leaves the list. Then, every hour, what Overfin suggests adding, in its order: the titles your libraries lack, the most valuable first. Overfin's key needs Values, What came and went, and Wishes to fetch.
-- **A waiting list.** Every 15 minutes, Overtide tries the titles whose turn it is, one search at a time, at most the searches set in Settings (3 by default; each season of a series counts). At most 200 of Overfin's suggestions wait.
-- **An order.** Each run's searches go to, in turn: what you added yourself in Radarr or Sonarr, episodes of seasons airing, seasons just finished, wishes, older incomplete seasons, what "Everything" found missing, Overfin's suggestions, then upgrades.
-- **Titles a day.** At most so many titles start downloading in 24 hours, whatever brought them, in each Radarr or Sonarr root folder given its own number (in its disk's settings on the Storage page), and in all the others together (10 by default; a series counts once per season, and one with more seasons than that still goes, alone in its day). Past it, they wait until the oldest download turns a day old, for months if need be: Overfin's suggestions only get what wishes leave. A title monitored for its release counts when it's monitored, since Radarr's or Sonarr's own RSS may grab it any time from then. Episodes of a season airing don't wait and don't count; a season just finished (its last episode aired under 30 days ago) doesn't wait, but counts.
-- **Stuck downloads are given up.** A download of Overtide's titles whose size left hasn't moved for 48 hours is removed with its torrent and data, and its release blocklisted in Radarr or Sonarr: the title or season goes back in line for another release. Paused and queued downloads aren't counted as stuck.
-- **Airing seasons.** Overtide follows the airing seasons it has files of, in either mode: each episode is monitored from 2 days before it airs until its download starts, so Sonarr's RSS gets it, and searched for from 2 days after it aired, every day for 14 days, then less and less often. Later seasons come through wishes and suggestions, unless the series was followed when "Everything" took it.
-- **Whole seasons.** People don't start a series with holes in it. 7 days after a season's last episode aired, a season with missing episodes is replaced by a whole-season pack. When the search finds no complete pack Sonarr would take (in the languages wanted, say, not every episode is out yet), the single episodes it found that Sonarr would take come at once, and the season's other missing episodes are searched one by one right after, within the run's searches (those left go first next time). None of these counts in the titles a day: the season's search did. A single episode's file list isn't read first: Sonarr matched it to its episode. Once such a season is complete, its pack is still looked for, up to 5 tries in all, as an upgrade: within the upgrades a day, so never while upgrades are off, in one queue with what's below its quality cutoff, the most valued first. A season with some of its files that lacks aired episodes gets the same in its turn, the most valued first, unless it lost a file in the last 6 months other than to an upgrade: that one was removed, not missed. A season with no file is one nobody wants, and is left alone. A season still short after a whole-season pack came, grabbed after its last episode aired, isn't searched again: its files may not match Sonarr's episodes, and the **Seasons & episodes** page says it needs a look.
-- **Finished downloads.** Sonarr keeps a finished download in its queue when it refused some of its files. A file matching none of Sonarr's episodes means the numbering may differ: the download stays, and the **Seasons & episodes** page says its season needs a look. A pack's files Sonarr thought no upgrade replace the older ones anyway, even of better quality, so a season comes from one release. Once every episode a download is for has its file, Overtide takes it off the queue; the download stays in the client, seeding.
-- **Upgrades.** Off by default. With **Upgrades a day** set for a root folder (its disk's settings, on the Storage page), Overtide searches for a better copy of what's below its quality profile's cutoff, the most valued first (a series' seasons by their worth within it), with each root folder's own limit, counting searches, and using the searches left after everything else. A season is one search; a season airing or lacking episodes waits; a title is searched again after 30 days at the earliest. A title valued at or below the highest value cleanup plans removed in the last 30 days isn't upgraded: it's what removal takes, and a bigger copy would only cost the titles below it their room. A title is monitored for its search and no longer. Radarr and Sonarr's cutoff lists compare qualities only, not custom format scores. Overfin's key needs Values for the order.
-- **Monitor, never delete.** Adding never deletes anything: removal does, by its own rules (below). A title goes into Radarr or Sonarr once, unmonitored and tagged `overtide-added`, at its destination (below). A try monitors it, searches for that one title, and checks a download started. If not, the title is unmonitored again and tried later: after 1 day, then 2, 4, 8. After 5 tries that found nothing, or 60 days in the list, it leaves the list, and isn't taken from Overfin's suggestions again for 6 months. Nor is a title that left the libraries in the last 6 months, whoever removed it: Overfin keeps that history (`/apps/v1/history`). Once its download is confirmed, the title is unmonitored, so Radarr and Sonarr don't upgrade it on their own: upgrades are Overtide's, below.
-- **Releases.** A title not out yet waits, and two days before its release it's monitored without a search, so Radarr's or Sonarr's RSS catches it.
-- **What Overtide manages.** "Only what it adds" (the default), or "Everything in Radarr and Sonarr": every title is tagged, and Radarr and Sonarr no longer fetch or upgrade anything on their own; Overtide fetches what they would have, at its own pace. The two modes only differ in which titles are Overtide's.
-- **Radarr's and Sonarr's events.** With "Everything in Radarr and Sonarr" and adding on, Overtide gives each Radarr and Sonarr a webhook named "Overtide" (in their Connect settings) for the titles they add, so the next run starts at once. It signs in with the user `overtide` and a random secret Overtide keeps in its database. The secret only guards that: an event can start a run sooner, or confirm the webhook's address, nothing more; the run asks Radarr and Sonarr what they hold, within its usual limits. Overtide finds the address they reach it at (each address tried gets a test event signed with a throwaway token, never the secret), or takes the one set in its Adding settings.
-- **Tags.** Each title Overtide manages says where it came from: `overtide-added`, `overtide-requested` (a wish), `overtide-found` (taken by "Everything": there before, or added from outside since). Tag a title `overtide-ignore` in Radarr or Sonarr and Overtide never takes, tags, unmonitors or searches for it.
+Overtide decides **when to add what**, and watches what happens. Radarr and Sonarr do everything else: searching, grabbing, importing, upgrading, new episodes. Overtide never changes what's monitored, never searches on its own, never imports.
 
-### Importing, with Sonarr's auto-import off
+- **One source: Overfin.** What people wished for in Overfin comes first, in the turns Overfin gives (each account in turn, never who), read at every run; Overtide tells Overfin what became of each (looked for, downloading, not out yet, not found). Then what Overfin suggests adding, read every 30 minutes, in its order: the titles your libraries lack, the most valuable first. Overfin's key needs Values, What came and went, and Wishes to fetch.
+- **Every 5 minutes**, a run reads Radarr's and Sonarr's titles and queues once, brings each title Overtide added up to date, and adds the next ones, at most 5 a run.
+- **Added whole, with their own search.** A film goes to Radarr, a series to Sonarr with every season (specials aside) and the seasons to come, monitored, tagged `overtide-added` (`overtide-requested` for a wish), at its destination (below), with Radarr's or Sonarr's own search on add. That's the last thing Overtide asks of it.
+- **What's there is theirs.** A suggestion Radarr or Sonarr already has is skipped, whoever added it. A wish for a title they have without its files has it monitored and searched for (for a series, the seasons wished).
+- **Series, a few at a time.** At most 2 suggested series are in progress at once: a new one starts only once one is complete (every aired episode has its file) or stopped progressing. Films don't wait for that.
+- **A series that stops progressing.** No new episode for 7 days, or 21 with a download stuck in the queue: the series frees its place. It stays when its first season is complete; else it's removed whole through Sonarr, files included, and not suggested again for 90 days. Overtide never removes a series it didn't add.
+- **A film not found.** Nothing found for 7 days: the page says so, and Radarr keeps it monitored, to take it when a release appears. A title not out yet waits for its release without its clock running.
+- **Titles a day.** At most so many of Overfin's suggestions are added in 24 hours, in each Radarr or Sonarr root folder given its own number (in its disk's settings on the Storage page), and in all the others together (10 by default; a series counts once). Wishes don't count, and go whatever the series in progress.
+- **Cooldown.** A title that left the libraries in the last 6 months isn't suggested again, whoever removed it: Overfin keeps that history (`/apps/v1/history`).
+- **Room.** Nothing is added to a root folder past its disk's critical threshold, or over its share of the disk (below).
 
-Sonarr gives every file of a release one of its own episode numbers, whatever
-order the release is in, and reports the season complete. Turn off **Completed
-Download Handling** in Sonarr (Settings, Download Clients, then **Show
-Advanced** at the top: it's the **Enable** box in that section) and Overtide
-does the importing instead, for everything Sonarr downloads, however it started,
-with adding on or off (off, nothing is searched for). Leave it on and nothing
-changes. Radarr isn't concerned.
-
-Which files are a download's, only the torrent client says: Sonarr lists the
-whole folder a torrent is in, and torrents whose folder has the same name
-("Saison 1") share one. A file the client doesn't list for that torrent is
-never imported with it, and a download the client no longer has imports
-nothing (the Adding page says so).
-
-Each finished download is imported file by file:
-
-1. A title in the file's name that matches one episode wins over its number,
-   even in another season. Titles are compared with Sonarr's, and with TMDB's
-   in the server's language.
-2. Otherwise the number is believed when nothing else can be meant by it: no
-   other order on TMDB rearranges that season, Sonarr and TMDB agree on how
-   many of its episodes aired, and the download doesn't hold more files for
-   the season than it has episodes.
-3. Lengths: each file's length, read from its headers, against the
-   episodes' runtimes (TMDB's, through Overfin). Taken in the order their
-   names number them, the files are the episodes whose runtimes add up to
-   their lengths, in the one order (Sonarr's or another of TMDB's) where
-   every file lines up: a 22-minute file is two 11-minute segments, a
-   release in another order is placed by that order. Lengths settle files
-   whose numbers can't be believed, and also those whose numbers can when
-   they show files of several episodes.
-4. Otherwise the file waits. Nothing is imported on a guess.
-
-An anime's files named by absolute number ("Show 783") go on that episode:
-such a number means one episode, whatever the seasons' order. A whole-season
-pack goes through the same rules (with Overfin connected; without it,
-Sonarr's numbers).
-
-A file of several episodes is imported as all of them, and Sonarr names it
-with its multi-episode style: choose Prefixed Range (S01E01-E02), which
-Jellyfin reads as both; the Services page says so otherwise.
-
-A season imported one episode a file whose files hold two (a cartoon's
-segments, imported before these rules) is put right: each file's torrent
-twin is imported again with its episodes, as a hardlink, adding on or off.
-A pack that lacked its season's end, or a special, has those episodes
-searched one by one (with adding on).
-
-Nothing is asked of you: Overtide keeps trying, other releases too, and a
-later release completing the season ends the wait. The Adding page lists what
-waits, where you can choose the episodes yourself, try another release, or
-ignore it.
-
-Before grabbing a whole season, Overtide also reads the file list in the
-`.torrent` of up to five releases, one at a time, and prefers what would go in
-by itself. It always grabs something. Each read counts as a grab in Prowlarr's
-history; a `.torrent` Overtide can't reach (an address only Sonarr's network
-knows) is logged and skipped.
-
-Connect Overfin for TMDB's side of this: Overtide has no TMDB token of its
-own. Without it, only titles Sonarr knows can settle a file.
+Overtide before this version did much more (its own importer, season-by-season pace, episode searches, upgrades, "Manage all", a webhook in Radarr and Sonarr). At its first run, this one takes away the webhook it made, named "Overtide", and forgets that state. Titles it handled stay in Radarr and Sonarr as they are. Turn Sonarr's **Completed Download Handling** back on (Settings, Download Clients) if you had turned it off for Overtide's importer.
 
 ## Where titles go
 
@@ -143,20 +79,13 @@ In Settings, **Where titles go** lists the destinations: a Radarr (films) or a S
 Overtide finds your disks from the folders your services report, and gives each two thresholds:
 
 - **Target** (90% by default): the usage Overtide steers toward. It isn't a wall: adding goes first, and removal brings the disk back under its target. So your space stays used, and titles keep rolling.
-- **Critical** (95% by default): the one hard stop. Past it, nothing more is added there (no title, no followed series' new episodes, no whole-season pack, no upgrade) until removal catches up, so a run of downloads can't fill the disk. A disk Overtide can't read or doesn't know stops adding too, except in dry run.
+- **Critical** (95% by default): the one hard stop. Past it, Overtide adds nothing more there until removal catches up. A disk Overtide can't read or doesn't know stops adding too, except in dry run. What Radarr and Sonarr grab on their own (new episodes of the series they follow, upgrades) is theirs.
 
 Space used by things outside Overtide's view is set aside, not counted against it.
 
-## Trackers
-
-With Prowlarr connected, Overtide reads each tracker's query limit (set in Prowlarr, in the tracker's settings) and what Prowlarr counted against it: every search and RSS poll, whoever asked. A search goes only while every tracker with a limit has room for it, a fifth of each limit kept for Radarr's and Sonarr's RSS. A search that found nothing counts as a try only when every tracker answered. Prowlarr stays as it is: Overtide changes nothing there. The **Services** page shows each tracker's limit and use.
-
-A tracker without a limit isn't paced: set one in Prowlarr.
-
 ## The pages
 
-- **Adding**: **Now** (what Overtide is doing now, what's downloading, what waits to be imported), **Waiting** (the waiting list), **Seasons & episodes** (seasons replaced by a whole-season pack, episodes that aired without coming through Sonarr's RSS) and **Upgrades**.
-- **Removing**: **Plan** (what would be removed to bring each disk back to its target) and **Kept**.
+- **Renewal**: **Adding** (what Overtide added and how each title is doing, what comes next and what holds it back, what's done), **Removal plan** (what would be removed to bring each disk back to its target) and **Kept**.
 - **Home**: each disk's state, the library and torrent totals, services' health, what cleanup has done so far.
 - **Library**: your films and series, searchable, with Overfin's value.
 - **Torrents**: every torrent, what it backs, what removing it would free, its cross-seeds; and those qBittorrent still lists after their files left the disk, which take no space and can be removed from qBittorrent in one go.

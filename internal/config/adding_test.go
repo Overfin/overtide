@@ -76,7 +76,7 @@ func TestExampleConfigLoads(t *testing.T) {
 	if err := decoder.Decode(&Config{}); err != nil {
 		t.Errorf("a setting Overtide doesn't read: %v", err)
 	}
-	if _, ok := cfg.FirstService("prowlarr"); !ok || cfg.Adding.Mode != AddingOff || cfg.Adding.SearchesPerRun() != DefaultSearches {
+	if _, ok := cfg.FirstService("prowlarr"); !ok || cfg.Adding.Mode != AddingOff || cfg.Adding.PerDay() != DefaultTitlesPerDay {
 		t.Fatalf("%+v", cfg.Adding)
 	}
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/httpui"
 	"github.com/overfin/overtide/internal/inventory"
-	"github.com/overfin/overtide/internal/pacing"
 	"github.com/overfin/overtide/internal/product"
 	"github.com/overfin/overtide/internal/store"
 	"github.com/overfin/overtide/internal/tasks"
@@ -104,28 +103,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("[scheduler] initialization: %v", err)
 	}
-	// Adding: Overfin's suggestions and wishes read every hour, the titles
-	// tried every 15 minutes. One adding task at a time. Reading Overfin
-	// never runs while a removal changes the files. The 15-minute pass holds
-	// the files only for each of its steps that moves or deletes them (an
-	// import, a download given up: inventory's ShareFiles), so a removal
-	// clicked meanwhile waits for that step, not for the whole pass.
-	pacer := pacing.New(inv.ProwlarrClient)
+	// Adding: one run every 5 minutes reads Radarr and Sonarr, watches what
+	// Overtide added, tells Overfin what became of the wishes, and adds the
+	// next titles. It never moves or deletes files itself (removing a series
+	// that never completed goes through Sonarr), so it holds no claim on the
+	// files: a removal never waits for it.
 	adder := adding.New(inv)
-	adder.Ready = pacer.Ready
-	adder.Trackers = pacer.Unavailable
 	adder.Room = adding.DiskRoom(inv.Room)
-	addingClaim := tasks.ResourceClaim{Resource: "adding", Mode: tasks.ClaimExclusive}
-	for _, definition := range []tasks.Definition{
-		{ID: "adding-overfin", Name: "Overfin's suggestions", Description: "Read what Overfin suggests adding and what people wished for, into the waiting list.", Interval: adding.ReadEvery, Runner: adder.ReadOverfin, Resources: []tasks.ResourceClaim{addingClaim, maintenanceClaim}, Priority: tasks.PriorityPeriodic},
-		// A title Radarr or Sonarr just added (their events) waits for a
-		// run that starts after it, not one already past taking it.
-		{ID: "adding", Name: "Try the titles", Description: "Follow what's downloading, then search for the waiting titles, within the run's searches and the trackers' limits.", Interval: adding.RunEvery, Runner: adder.Run, Resources: []tasks.ResourceClaim{addingClaim}, Priority: tasks.PriorityPeriodic,
-			AttachCompatible: func(_ []tasks.TriggerKind, requested tasks.TriggerKind) bool { return requested != tasks.TriggerEvent }},
-	} {
-		if err := taskManager.Register(definition); err != nil {
-			log.Fatalf("[scheduler] adding registration: %v", err)
-		}
+	if err := taskManager.Register(tasks.Definition{ID: "adding", Name: "Adding", Description: "Watch what Overtide added, tell Overfin what became of the wishes, and add the next titles.", Interval: adding.RunEvery, Runner: adder.Run, Resources: []tasks.ResourceClaim{{Resource: "adding", Mode: tasks.ClaimExclusive}}, Priority: tasks.PriorityPeriodic}); err != nil {
+		log.Fatalf("[scheduler] adding registration: %v", err)
 	}
 	if err := taskManager.RegisterWorkflow(tasks.WorkflowDefinition{ID: "inventory-and-files-consistency", Name: "Inventory and files consistency", Description: "Restore authoritative inventory and file topology after a mutation (a removal, or a service being added/edited/removed).", Steps: []string{"inventory", "files"}}); err != nil {
 		log.Fatalf("[scheduler] workflow registration: %v", err)
@@ -135,7 +121,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("[http] initialize UI: %v", err)
 	}
-	ui.SetAdding(adder, pacer)
+	ui.SetAdding(adder)
 	ui.Start(ctx)
 	go taskManager.Start(ctx)
 	go sampleDisks(ctx, inv, db)

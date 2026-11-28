@@ -1,110 +1,299 @@
 package adding
 
 import (
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/overfin/overtide/internal/arrfake"
 	"github.com/overfin/overtide/internal/config"
-	"github.com/overfin/overtide/internal/radarrdriver"
-	"github.com/overfin/overtide/internal/services/radarr"
-	"github.com/overfin/overtide/internal/services/sonarr"
-	"github.com/overfin/overtide/internal/sonarrdriver"
 )
 
-func TestMovieReleased(t *testing.T) {
-	now := *arrfake.Day("2026-10-25")
-	cases := []struct {
-		name     string
-		lookup   radarr.MovieLookup
-		released bool
-		next     *time.Time
-	}{
-		{"digital release passed", radarr.MovieLookup{DigitalRelease: arrfake.Day("2026-09-01")}, true, nil},
-		{"digital release ahead", radarr.MovieLookup{DigitalRelease: arrfake.Day("2026-12-01"), InCinemas: arrfake.Day("2026-09-01")}, false, arrfake.Day("2026-12-01")},
-		{"disc before digital", radarr.MovieLookup{DigitalRelease: arrfake.Day("2026-12-01"), PhysicalRelease: arrfake.Day("2026-10-01")}, true, nil},
-		{"cinemas only, long ago", radarr.MovieLookup{InCinemas: arrfake.Day("2026-01-01")}, true, nil},
-		{"cinemas only, lately", radarr.MovieLookup{InCinemas: arrfake.Day("2026-10-01")}, false, arrfake.Day("2026-12-30")},
-		{"no date, said released", radarr.MovieLookup{Status: "released"}, true, nil},
+// A suggested film goes to Radarr monitored, tagged, with Radarr's search
+// on add; a series to Sonarr whole, the same. That's all that's asked.
+func TestAddsWithTheirOwnSearch(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = append([]map[string]any{film(1, "Heat")}, show(10, 100, "Dark", 1, 2)...)
+	s.run()
+	calls := s.fake.took()
+	if !slices.Equal(calls, []string{"radarr POST /api/v3/movie", "sonarr POST /api/v3/series"}) {
+		t.Fatalf("calls: %v", calls)
 	}
-	for _, tc := range cases {
-		released, next := radarrdriver.Released(tc.lookup, now)
-		if released != tc.released || (tc.next != nil && !next.Equal(*tc.next)) {
-			t.Errorf("%s: got %v %v", tc.name, released, next)
-		}
+	movie := s.fake.films[101]
+	options, _ := movie["addOptions"].(map[string]any)
+	if movie["monitored"] != true || options["searchForMovie"] != true || movie["rootFolderPath"] != "/data/Films" || toFloat(movie["tags"].([]any)[0]) != 1 {
+		t.Errorf("film: %v", movie)
 	}
-	if released, next := radarrdriver.Released(radarr.MovieLookup{Status: "announced"}, now); released || !next.Equal(now.Add(7*24*time.Hour)) {
-		t.Errorf("nothing known: got %v %v", released, next)
+	series := s.fake.series[102]
+	options, _ = series["addOptions"].(map[string]any)
+	if options["monitor"] != "all" || options["searchForMissingEpisodes"] != true || series["monitorNewItems"] != "all" {
+		t.Errorf("series: %v", series)
 	}
-}
-
-func TestSeriesReleased(t *testing.T) {
-	now := *arrfake.Day("2026-10-25")
-	if released, next := sonarrdriver.Released(sonarr.SeriesLookup{Status: "upcoming", FirstAired: arrfake.Day("2027-01-10")}, now); released || !next.Equal(*arrfake.Day("2027-01-10")) {
-		t.Errorf("upcoming with a date: %v %v", released, next)
+	titles := s.titles()
+	if titles["Heat"].State != InProgress || !titles["Heat"].Ours || titles["Dark"].State != InProgress || titles["Dark"].ArrID != 102 {
+		t.Errorf("titles: %+v", titles)
 	}
-	if released, _ := sonarrdriver.Released(sonarr.SeriesLookup{Status: "upcoming"}, now); released {
-		t.Error("upcoming without a date counted as out")
-	}
-	if released, _ := sonarrdriver.Released(sonarr.SeriesLookup{Status: "continuing", FirstAired: arrfake.Day("2025-03-01")}, now); !released {
-		t.Error("an airing series counted as not out")
+	// The next run asks nothing more of them.
+	s.run()
+	if calls := s.fake.took(); len(calls) != 0 {
+		t.Errorf("a second run asked %v", calls)
 	}
 }
 
-// Requests first, then Overfin's suggestions, each in its order.
-func TestSortForTries(t *testing.T) {
-	entries := []Entry{
-		{Key: "overfin-2", Source: FromOverfin, Position: 2},
-		{Key: "request-1", Source: FromRequest, Position: 1},
-		{Key: "overfin-1", Source: FromOverfin, Position: 1},
-		{Key: "request-0", Source: FromRequest},
+// At most SeriesAtOnce suggested series are in progress: the next waits,
+// saying why, while films still go; a series completed frees its place.
+func TestSeriesAtOnce(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = append(append(append(show(10, 100, "A", 1), show(11, 110, "B", 1)...), show(12, 120, "C", 1)...), film(1, "Heat"))
+	s.run()
+	titles := s.titles()
+	if len(titles) != 3 || titles["A"].State != InProgress || titles["B"].State != InProgress || titles["Heat"].State != InProgress {
+		t.Fatalf("titles: %v", titles)
 	}
-	sortForTries(entries)
-	got := ""
-	for _, entry := range entries {
-		got += entry.Key + " "
+	view, _ := s.service.View()
+	if len(view.Next) != 1 || view.Next[0].Name != "C" || !strings.Contains(view.Next[0].Holding, "in progress already") {
+		t.Fatalf("next: %+v", view.Next)
 	}
-	if got != "request-0 request-1 overfin-1 overfin-2 " {
-		t.Fatal(got)
-	}
-}
-
-// A film is one search, a series one per season.
-func TestEntrySearches(t *testing.T) {
-	if n := (Entry{Kind: "movie"}).searches(); n != 1 {
-		t.Errorf("film: %d", n)
-	}
-	if n := (Entry{Kind: "series", Seasons: []int{1, 2, 3, 4}}).searches(); n != 4 {
-		t.Errorf("series: %d", n)
+	// A completes: C starts.
+	a := titles["A"].ArrID
+	s.fake.setSeason(a, 1, 10, 10)
+	s.fake.setSeason(a, 2, 10, 10)
+	s.later(RunEvery)
+	s.run()
+	titles = s.titles()
+	if titles["A"].State != Complete || titles["C"].State != InProgress {
+		t.Fatalf("after A completed: %+v", titles)
 	}
 }
 
-// Clearing takes out what waits, but for requests and the titles taken
-// from Radarr; what's moving stays.
-func TestClear(t *testing.T) {
-	service := newTestService(t, config.Config{}, *arrfake.Day("2026-10-30"))
-	entries := []Entry{
-		{Key: movieKey(1), ServiceID: "r", Source: FromOverfin, State: Waiting},
-		{Key: movieKey(2), ServiceID: "r", Source: FromRequest, State: Waiting},
-		{Key: movieKey(3), ServiceID: "r", Source: FromLibrary, State: Waiting},
-		{Key: movieKey(4), ServiceID: "r", Source: FromOverfin, State: Downloading},
-		{Key: movieKey(5), ServiceID: "r", Source: FromOverfin, State: NotReleased},
-		{Key: movieKey(6), ServiceID: "r", Source: FromOverfin, State: NotReleased, MonitoredAt: *arrfake.Day("2026-10-29")},
+// Already in Radarr or Sonarr: a suggestion is theirs, skipped. One that
+// left the libraries lately waits its cooldown.
+func TestSkipsWhatsThereOrLeft(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.films[5] = map[string]any{"id": 5, "tmdbId": 1, "hasFile": false}
+	s.fake.suggestions = []map[string]any{film(1, "There"), film(2, "Left")}
+	s.fake.left = []map[string]any{{"kind": "movie", "tmdbId": "2", "at": s.clock.Add(-24 * time.Hour).Format(time.RFC3339)}}
+	s.run()
+	if calls := s.fake.took(); len(calls) != 0 {
+		t.Fatalf("calls: %v", calls)
 	}
-	if err := service.save(entries); err != nil {
-		t.Fatal(err)
+}
+
+// A wish for a film Radarr has without its file: monitored and searched,
+// whatever the day's limit; a wish for seasons of a series Sonarr has:
+// those monitored and searched. Each is told to Overfin.
+func TestWishesForWhatsThere(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	s.fake.films[5] = map[string]any{"id": 5, "tmdbId": 1, "hasFile": false, "monitored": false, "isAvailable": true}
+	s.fake.series[6] = map[string]any{"id": 6, "tvdbId": 100, "seasons": []any{season(1, 10, 10, true), season(2, 0, 0, false)}}
+	s.fake.wishes = append([]map[string]any{film(1, "Heat"), film(2, "Ronin")}, show(10, 100, "Dark", 2)...)
+	s.run()
+	calls := s.fake.took()
+	want := []string{"radarr PUT /api/v3/movie/5", "radarr POST /api/v3/command", "radarr POST /api/v3/movie", "sonarr PUT /api/v3/series/6", "sonarr POST /api/v3/command"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls: %v", calls)
 	}
-	cleared, err := service.Clear()
-	if err != nil || cleared != 2 {
-		t.Fatalf("cleared %d, %v", cleared, err)
+	titles := s.titles()
+	if !titles["Heat"].Wish || titles["Heat"].Ours || !titles["Ronin"].Ours || !slices.Equal(titles["Dark"].Seasons, []int{2}) {
+		t.Fatalf("titles: %+v", titles)
 	}
-	left, _ := service.load()
-	var keys []string
-	for _, e := range left {
-		keys = append(keys, e.Key)
+	// Next run: told to Overfin, waiting (searched for).
+	s.later(RunEvery)
+	s.run()
+	if len(s.fake.told) != 3 || s.fake.told[0]["state"] != "waiting" || s.fake.told[2]["season"] != float64(2) {
+		t.Fatalf("told: %v", s.fake.told)
 	}
-	if strings.Join(keys, " ") != "movie:2 movie:3 movie:4 movie:6" {
-		t.Fatalf("left: %v", keys)
+	// Told once.
+	s.later(RunEvery)
+	s.run()
+	if len(s.fake.told) != 3 {
+		t.Fatalf("told again: %v", s.fake.told)
+	}
+}
+
+// The day's limit holds suggestions back (wishes go anyway).
+func TestDayLimit(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	s.fake.suggestions = []map[string]any{film(1, "One"), film(2, "Two")}
+	s.run()
+	if titles := s.titles(); len(titles) != 1 {
+		t.Fatalf("titles: %v", titles)
+	}
+	view, _ := s.service.View()
+	if len(view.Next) != 1 || !strings.Contains(view.Next[0].Holding, "day's limit") {
+		t.Fatalf("next: %+v", view.Next)
+	}
+	s.later(25 * time.Hour)
+	s.run()
+	if titles := s.titles(); len(titles) != 2 {
+		t.Fatalf("a day later: %v", titles)
+	}
+}
+
+// A film found: complete. One with nothing found for Stalled: not found
+// (Radarr keeps looking); found later, complete. One not out yet waits
+// without its clock running.
+func TestWatchFilms(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = []map[string]any{film(1, "Found"), film(2, "Lost"), film(3, "Later")}
+	s.run()
+	ids := map[string]int{}
+	for name, title := range s.titles() {
+		ids[name] = title.ArrID
+	}
+	s.fake.films[ids["Found"]]["hasFile"] = true
+	s.fake.films[ids["Lost"]]["isAvailable"] = true
+	s.fake.films[ids["Later"]]["isAvailable"] = false
+	s.later(Stalled)
+	s.run()
+	titles := s.titles()
+	if titles["Found"].State != Complete || titles["Lost"].State != NotFound || titles["Later"].State != NotOut {
+		t.Fatalf("titles: %+v", titles)
+	}
+	s.fake.films[ids["Lost"]]["hasFile"] = true
+	s.later(RunEvery)
+	s.run()
+	if s.titles()["Lost"].State != Complete {
+		t.Fatal("found later: not complete")
+	}
+}
+
+// A series that stops progressing frees its place: kept with its first
+// season complete; removed whole without it, and not taken again. A new
+// episode resets its clock.
+func TestStalledSeries(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = append(show(10, 100, "Kept", 1, 2), show(11, 110, "Gone", 1, 2)...)
+	s.run()
+	titles := s.titles()
+	kept, gone := titles["Kept"].ArrID, titles["Gone"].ArrID
+	s.fake.setSeason(kept, 1, 10, 10)
+	s.fake.setSeason(gone, 1, 3, 10)
+	s.later(RunEvery)
+	s.run() // progress seen
+	s.later(Stalled - time.Hour)
+	s.run()
+	if titles := s.titles(); titles["Kept"].State != InProgress || titles["Gone"].State != InProgress {
+		t.Fatalf("before Stalled: %+v", titles)
+	}
+	s.fake.took()
+	s.later(2 * time.Hour)
+	s.run()
+	titles = s.titles()
+	if titles["Kept"].State != Kept || titles["Gone"].State != Removed {
+		t.Fatalf("after Stalled: %+v", titles)
+	}
+	if calls := s.fake.took(); !slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(gone)) || slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(kept)) {
+		t.Fatalf("calls: %v", calls)
+	}
+	// Both places free; Gone isn't taken again.
+	s.later(RunEvery)
+	s.run()
+	if calls := s.fake.took(); slices.Contains(calls, "sonarr POST /api/v3/series") {
+		t.Fatalf("Gone taken again: %v", calls)
+	}
+}
+
+// A series the operator tagged overtide-keep is never removed: kept.
+func TestStalledButKept(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = show(10, 100, "Mine", 1)
+	s.run()
+	id := s.titles()["Mine"].ArrID
+	s.fake.series[id]["tags"] = []any{float64(1), float64(3)}
+	s.later(Stalled + time.Hour)
+	s.fake.took()
+	s.run()
+	if title := s.titles()["Mine"]; title.State != Kept {
+		t.Fatalf("kept: %+v", title)
+	}
+	if calls := s.fake.took(); slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(id)) {
+		t.Fatalf("removed: %v", calls)
+	}
+}
+
+// A download in the queue holds a series in progress, until StalledQueued.
+func TestStuckDownload(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = show(10, 100, "Slow", 1)
+	s.run()
+	id := s.titles()["Slow"].ArrID
+	s.fake.queuedSeries[id] = true
+	s.later(Stalled + time.Hour)
+	s.run()
+	if title := s.titles()["Slow"]; title.State != InProgress || !title.Downloading {
+		t.Fatalf("downloading: %+v", title)
+	}
+	s.later(StalledQueued)
+	s.run()
+	if title := s.titles()["Slow"]; title.State != Removed {
+		t.Fatalf("stuck: %+v", title)
+	}
+}
+
+// Dry run asks nothing of Radarr, Sonarr or Overfin's wishes: the page
+// says what would be added.
+func TestDryRun(t *testing.T) {
+	s := newSetup(t, config.AddingDryRun)
+	s.fake.suggestions = []map[string]any{film(1, "Heat")}
+	s.fake.wishes = []map[string]any{film(2, "Ronin")}
+	s.run()
+	if calls := s.fake.took(); len(calls) != 0 {
+		t.Fatalf("calls: %v", calls)
+	}
+	view, _ := s.service.View()
+	if len(view.Next) != 2 || !strings.Contains(view.Next[0].Holding, "Dry run") || len(view.InProgress) != 0 {
+		t.Fatalf("view: %+v", view)
+	}
+}
+
+// Off, nothing is asked; the older Overtide's state and Webhook are taken
+// away once, whatever the mode.
+func TestOffAndCleanUp(t *testing.T) {
+	s := newSetup(t, config.AddingOff)
+	s.fake.suggestions = []map[string]any{film(1, "Heat")}
+	s.fake.webhooks["radarr"] = []map[string]any{
+		{"id": float64(3), "name": "Overtide", "fields": []any{map[string]any{"name": "url", "value": "http://overtide:8089/events/arr"}}},
+		{"id": float64(4), "name": "Other", "fields": []any{map[string]any{"name": "url", "value": "http://elsewhere/hook"}}},
+	}
+	store := s.service.inv.Store()
+	_ = store.SetMeta("adding.waiting", `[{"key":"movie:9"}]`)
+	_ = store.SetMeta("adding.history", `{"r|movie:2":{"at":"2026-11-01T00:00:00Z","why":"Left the libraries"}}`)
+	s.run()
+	if calls := s.fake.took(); !slices.Equal(calls, []string{"radarr DELETE /api/v3/notification/3"}) {
+		t.Fatalf("calls: %v", calls)
+	}
+	if v, _ := store.Meta("adding.waiting"); v != "" {
+		t.Errorf("old waiting list kept: %q", v)
+	}
+	if v, _ := store.Meta("adding.history"); v == "" {
+		t.Error("history lost")
+	}
+	if len(s.fake.webhooks["radarr"]) != 1 {
+		t.Errorf("webhooks: %v", s.fake.webhooks["radarr"])
+	}
+	s.run()
+	if calls := s.fake.took(); len(calls) != 0 {
+		t.Fatalf("second run: %v", calls)
+	}
+}
+
+// Titles done are forgotten after KeepDone; in progress, never.
+func TestForget(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	now := s.clock
+	titles := s.service.forget([]Title{
+		{Name: "old", State: Complete, DoneAt: now.Add(-KeepDone - time.Hour)},
+		{Name: "recent", State: Complete, DoneAt: now.Add(-time.Hour)},
+		{Name: "lost", State: NotFound, DoneAt: now.Add(-KeepDone - time.Hour)},
+		{Name: "going", State: InProgress, AddedAt: now.Add(-365 * 24 * time.Hour)},
+	})
+	var names []string
+	for _, title := range titles {
+		names = append(names, title.Name)
+	}
+	if strings.Join(names, " ") != "recent going" {
+		t.Fatal(names)
 	}
 }

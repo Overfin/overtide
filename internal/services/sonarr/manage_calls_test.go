@@ -2,16 +2,11 @@ package sonarr
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // fakeSonarr keeps one series (ID 5) and its episodes, answers the calls
@@ -99,187 +94,11 @@ func (f *fakeSonarr) seasonMonitored(n int) any {
 	return nil
 }
 
-func (f *fakeSonarr) monitoredEpisodes() []int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []int
-	for _, e := range f.episodes {
-		if e.Monitored {
-			out = append(out, e.ID)
-		}
-	}
-	sort.Ints(out)
-	return out
-}
-
-// A series' monitoring read, then the series taken (nothing for Sonarr to
-// grab on its own, the series still monitored), then put back exactly:
-// the series, its new seasons, each season, the episodes monitored then
-// and only those; a season it didn't have then left as it is.
-func TestTakeAndRestoreMonitoring(t *testing.T) {
-	c, f := sonarrWith(t)
-	m, err := c.ReadMonitoring(5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !m.Monitored || m.MonitorNewItems != "all" || !m.Seasons[1] || m.Seasons[2] || !slices.Equal(m.Episodes, []int{11, 21}) {
-		t.Fatalf("read: %+v", m)
-	}
-	if err := c.TakeSeries(5); err != nil {
-		t.Fatal(err)
-	}
-	if f.series["monitored"] != true || f.series["monitorNewItems"] != "none" || f.seasonMonitored(1) != false || f.series["qualityProfileId"] != float64(3) {
-		t.Errorf("taken: %v", f.series)
-	}
-	var taken Title
-	b, _ := json.Marshal(f.series)
-	json.Unmarshal(b, &taken)
-	if !taken.Taken() {
-		t.Error("a taken series isn't Taken")
-	}
-
-	// Meanwhile: other episodes monitored, a season 3 added.
-	f.mu.Lock()
-	f.episodes[0].Monitored, f.episodes[1].Monitored = false, true
-	f.series["seasons"] = append(f.series["seasons"].([]any), map[string]any{"seasonNumber": 3, "monitored": true})
-	f.mu.Unlock()
-	f.took()
-	if err := c.RestoreMonitoring(5, m); err != nil {
-		t.Fatal(err)
-	}
-	if f.series["monitorNewItems"] != "all" || f.seasonMonitored(1) != true || f.seasonMonitored(2) != false || f.seasonMonitored(3) != true {
-		t.Errorf("restored series: %v", f.series)
-	}
-	if got := f.monitoredEpisodes(); !slices.Equal(got, []int{11, 21}) {
-		t.Errorf("restored episodes: %v", got)
-	}
-	// One call to monitor, one to stop: nothing else touched.
-	monitorCalls := 0
-	for _, call := range f.took() {
-		if strings.HasPrefix(call, "PUT /api/v3/episode/monitor") {
-			monitorCalls++
-		}
-	}
-	if monitorCalls != 2 {
-		t.Errorf("monitor calls: %d", monitorCalls)
-	}
-	// Already as read: no episode call.
-	c.RestoreMonitoring(5, m)
-	for _, call := range f.took() {
-		if strings.HasPrefix(call, "PUT /api/v3/episode/monitor") {
-			t.Errorf("a call with nothing to change: %s", call)
-		}
-	}
-}
-
-// Taken: no season monitored and new ones not to be.
-func TestTaken(t *testing.T) {
-	var s Title
-	json.Unmarshal([]byte(`{"monitorNewItems":"none","seasons":[{"seasonNumber":1,"monitored":false}]}`), &s)
-	if !s.Taken() {
-		t.Error("taken: not")
-	}
-	json.Unmarshal([]byte(`{"monitorNewItems":"none","seasons":[{"seasonNumber":1,"monitored":true}]}`), &s)
-	if s.Taken() {
-		t.Error("a season monitored: taken")
-	}
-	json.Unmarshal([]byte(`{"monitorNewItems":"all","seasons":[]}`), &s)
-	if s.Taken() {
-		t.Error("new seasons monitored: taken")
-	}
-}
-
-// From a series' history: the episodes whose file was deleted since a
-// date (an upgrade aside); and when the latest season pack each episode
-// was imported from was grabbed.
-func TestHistoryReadings(t *testing.T) {
-	day := func(d int) time.Time { return time.Date(2026, 11, d, 12, 0, 0, 0, time.UTC) }
-	events := []HistoryEvent{
-		{EpisodeID: 1, EventType: "episodeFileDeleted", Date: day(10), Data: map[string]string{"reason": "Manual"}},
-		{EpisodeID: 2, EventType: "episodeFileDeleted", Date: day(10), Data: map[string]string{"reason": "upgrade"}},
-		{EpisodeID: 3, EventType: "episodeFileDeleted", Date: day(1)},
-		{EpisodeID: 4, EventType: "grabbed", Date: day(5)},
-		// Pack A, grabbed on the 3rd; pack B on the 8th; a single, C.
-		{EventType: "grabbed", DownloadID: "A", Date: day(3), Data: map[string]string{"releaseType": "SeasonPack"}},
-		{EventType: "grabbed", DownloadID: "B", Date: day(8), Data: map[string]string{"releaseType": "seasonpack"}},
-		{EventType: "grabbed", DownloadID: "C", Date: day(9), Data: map[string]string{"releaseType": "SingleEpisode"}},
-		{EpisodeID: 1, EventType: "downloadFolderImported", DownloadID: "A"},
-		{EpisodeID: 1, EventType: "downloadFolderImported", DownloadID: "B"},
-		{EpisodeID: 2, EventType: "downloadFolderImported", DownloadID: "A"},
-		{EpisodeID: 3, EventType: "downloadFolderImported", DownloadID: "C"},
-	}
-	if got := DeletedSince(events, day(5)); len(got) != 1 || !got[1] {
-		t.Errorf("deleted: %v", got)
-	}
-	packs := PacksImported(events)
-	if len(packs) != 2 || !packs[1].Equal(day(8)) || !packs[2].Equal(day(3)) {
-		t.Errorf("packs: %v", packs)
-	}
-}
-
-// The cutoff list by season, each once, page after page; leaving
-// downloads in the client; the queue's episodes; which naming styles
-// Jellyfin reads.
-func TestCutoffQueueAndNaming(t *testing.T) {
-	c, f := sonarrWith(t)
-	f.extra = func(r *http.Request) (int, string, bool) {
-		switch r.URL.Path {
-		case "/api/v3/wanted/cutoff":
-			if r.URL.Query().Get("page") == "1" {
-				var recs []string
-				for i := 0; i < 1000; i++ {
-					recs = append(recs, fmt.Sprintf(`{"seriesId":5,"seasonNumber":%d}`, i%2+1))
-				}
-				return 200, `{"totalRecords":1001,"records":[` + strings.Join(recs, ",") + `]}`, true
-			}
-			return 200, `{"totalRecords":1001,"records":[{"seriesId":6,"seasonNumber":1}]}`, true
-		case "/api/v3/queue/details":
-			return 200, `[{"id":1,"episodeId":11},{"id":2,"episodeId":21}]`, true
-		case "/api/v3/queue/bulk":
-			return 200, `{}`, true
-		}
-		return 0, "", false
-	}
-	got, err := c.BelowCutoff()
-	if err != nil || !slices.Equal(got, []SeasonRef{{5, 1}, {5, 2}, {6, 1}}) {
-		t.Errorf("below cutoff: %v %v", got, err)
-	}
-	if q, err := c.QueuedEpisodes(); err != nil || len(q) != 2 || !q[11] || !q[21] {
-		t.Errorf("queued: %v %v", q, err)
-	}
-	f.took()
-	if err := c.ForgetDownloads([]int{1, 2}); err != nil {
-		t.Fatal(err)
-	}
-	calls := f.took()
-	if len(calls) != 1 || !strings.Contains(calls[0], "removeFromClient=false") || !strings.Contains(calls[0], "blocklist=false") {
-		t.Errorf("forget: %v", calls)
-	}
+// Which naming styles Jellyfin reads.
+func TestNaming(t *testing.T) {
 	for style, readable := range map[int]bool{0: false, 1: false, 2: true, 3: true, 4: false, 5: true} {
 		if ReadableMultiEpisode(style) != readable {
 			t.Errorf("style %d: %v", style, !readable)
 		}
-	}
-}
-
-// A series' quality profile ranked from its least preferred: a group's
-// qualities share its rank; a season's files' qualities.
-func TestQualities(t *testing.T) {
-	c, f := sonarrWith(t)
-	f.extra = func(r *http.Request) (int, string, bool) {
-		switch r.URL.Path {
-		case "/api/v3/qualityprofile/3":
-			return 200, `{"items":[{"quality":{"id":1}},{"items":[{"quality":{"id":4}},{"quality":{"id":9}}]},{"quality":{"id":7}}]}`, true
-		case "/api/v3/episodefile":
-			return 200, `[{"seasonNumber":1,"quality":{"quality":{"id":4}}},{"seasonNumber":2,"quality":{"quality":{"id":7}}},{"seasonNumber":1,"quality":{"quality":{"id":1}}}]`, true
-		}
-		return 0, "", false
-	}
-	ranks, err := c.QualityRanks(5)
-	if err != nil || len(ranks) != 4 || ranks[1] != 0 || ranks[4] != 1 || ranks[9] != 1 || ranks[7] != 2 {
-		t.Errorf("ranks: %v %v", ranks, err)
-	}
-	if q, err := c.SeasonQualities(5, 1); err != nil || !slices.Equal(q, []int{4, 1}) {
-		t.Errorf("season 1: %v %v", q, err)
 	}
 }

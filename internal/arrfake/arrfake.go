@@ -1,5 +1,4 @@
-// Package arrfake is a Radarr and a Sonarr for tests, shared by the adding
-// side's and the Sonarr driver's.
+// Package arrfake is a Radarr and a Sonarr for tests.
 package arrfake
 
 import (
@@ -383,9 +382,8 @@ func (f *Arrs) Mutations() []string {
 	return slices.Clone(f.Changes)
 }
 
-// Config is a Radarr ("r") and a Sonarr ("s") on the fake, with adding on
-// and manage as "Manage all" says.
-func Config(t testing.TB, fake *Arrs, manage string) config.Config {
+// Config is a Radarr ("r") and a Sonarr ("s") on the fake, with adding on.
+func Config(t testing.TB, fake *Arrs) config.Config {
 	t.Helper()
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -393,7 +391,7 @@ func Config(t testing.TB, fake *Arrs, manage string) config.Config {
 		{ID: "r", Type: "radarr", URL: srv.URL + "/radarr", APIKey: "k"},
 		{ID: "s", Type: "sonarr", URL: srv.URL + "/sonarr", APIKey: "k"},
 	}}
-	cfg.Adding.Mode, cfg.Adding.Manage = config.AddingOn, manage
+	cfg.Adding.Mode = config.AddingOn
 	return cfg
 }
 

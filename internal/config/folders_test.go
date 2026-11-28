@@ -6,15 +6,15 @@ func intp(n int) *int { return &n }
 
 func TestDeviceFolders(t *testing.T) {
 	c := Config{}
-	c.Adding.UpgradesPerDay = 20 // set server-wide before folders had their own
-	if c.TitlesPerDayFor("/data/Films") != DefaultTitlesPerDay || c.UpgradesPerDayFor("/data/Films") != 20 {
-		t.Fatal("a folder without its own limits takes the server-wide ones")
+	c.Adding.TitlesPerDay = 20 // set server-wide before folders had their own
+	if c.TitlesPerDayFor("/data/Films") != 20 {
+		t.Fatal("a folder without its own limit takes the server-wide one")
 	}
 	if _, err := SetDeviceFolders(c, "/data/Films", map[string]FolderSettings{"/data/Films": {SharePercent: 60}, "/data/Series": {SharePercent: 30}}); err == nil {
 		t.Fatal("shares adding up to 90% were taken")
 	}
 	updated, err := SetDeviceFolders(c, "/data/Films", map[string]FolderSettings{
-		"/data/Films":  {SharePercent: 60, TitlesPerDay: intp(3), UpgradesPerDay: intp(0)},
+		"/data/Films":  {SharePercent: 60, TitlesPerDay: intp(3)},
 		"/data/Series": {SharePercent: 40},
 	})
 	if err != nil {
@@ -23,7 +23,7 @@ func TestDeviceFolders(t *testing.T) {
 	if !updated.Storage.DeviceThresholds["/data/Films"].SharesOn() {
 		t.Fatal("shares not on")
 	}
-	if updated.TitlesPerDayFor("/data/Films") != 3 || updated.UpgradesPerDayFor("/data/Films") != 0 || updated.UpgradesPerDayFor("/data/Series") != 20 {
+	if updated.TitlesPerDayFor("/data/Films") != 3 || updated.TitlesPerDayFor("/data/Series") != 20 {
 		t.Fatal("folder limits not read back")
 	}
 	// The thresholds saved after keep the folders.

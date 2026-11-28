@@ -65,30 +65,16 @@ func (service *Service) changeAdding(change func(config.Config) (config.Config, 
 	return nil
 }
 
-// SetAdding sets the adding settings together: all of them are saved, or
-// none when one is wrong.
-func (service *Service) SetAdding(mode, manage string, searches, titlesPerDay, upgradesPerDay int) error {
+// SetAdding sets the adding settings together: both are saved, or
+// neither when one is wrong.
+func (service *Service) SetAdding(mode string, titlesPerDay int) error {
 	return service.changeAdding(func(c config.Config) (config.Config, error) {
 		c, err := config.SetAddingMode(c, mode)
 		if err == nil {
-			c, err = config.SetAddingManage(c, manage)
-		}
-		if err == nil {
-			c, err = config.SetAddingSearches(c, searches)
-		}
-		if err == nil {
 			c, err = config.SetTitlesPerDay(c, titlesPerDay)
-		}
-		if err == nil {
-			c, err = config.SetUpgradesPerDay(c, upgradesPerDay)
 		}
 		return c, err
 	})
-}
-
-// SetEventsURL keeps Overtide's address as Radarr and Sonarr reach it.
-func (service *Service) SetEventsURL(address string) error {
-	return service.changeAdding(func(c config.Config) (config.Config, error) { return config.SetEventsURL(c, address) })
 }
 
 // DestinationOptions are a Radarr's or a Sonarr's root folders and

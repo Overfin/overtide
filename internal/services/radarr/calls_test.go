@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -85,105 +84,34 @@ func TestFilesInChunks(t *testing.T) {
 	}
 }
 
-// Tagging a film reads it whole and saves it with the tag added, its
-// other fields as they were; one tagged already isn't saved.
-func TestTagMovie(t *testing.T) {
-	c, f := radarr(t, func(r *http.Request) (int, string) {
-		return 200, `{"id":7,"title":"Heat","tags":[1,3],"qualityProfileId":4}`
-	})
-	if err := c.TagMovie(7, 5); err != nil {
-		t.Fatal(err)
-	}
-	calls, bodies := f.took()
-	if !slices.Equal(calls, []string{"GET /api/v3/movie/7", "PUT /api/v3/movie/7"}) {
-		t.Fatalf("calls: %v", calls)
-	}
-	if fmt.Sprint(bodies[0]["tags"]) != "[1 3 5]" || bodies[0]["qualityProfileId"] != float64(4) || bodies[0]["title"] != "Heat" {
-		t.Errorf("saved: %v", bodies[0])
-	}
-	if err := c.TagMovie(7, 3); err != nil {
-		t.Fatal(err)
-	}
-	if calls, _ := f.took(); !slices.Equal(calls, []string{"GET /api/v3/movie/7"}) {
-		t.Errorf("tagged already: %v", calls)
-	}
-	if err := c.SetMonitored(7, false); err != nil {
-		t.Fatal(err)
-	}
-	if _, bodies := f.took(); bodies[0]["monitored"] != false || bodies[0]["qualityProfileId"] != float64(4) {
-		t.Errorf("monitored: %v", bodies)
-	}
-}
-
 // The editor's calls: many films in one; none, no call.
 func TestEditor(t *testing.T) {
 	c, f := radarr(t, func(*http.Request) (int, string) { return 202, `{}` })
 	c.EditTags(nil, 5, true)
-	c.SetManyMonitored(nil, true)
 	if calls, _ := f.took(); len(calls) != 0 {
 		t.Errorf("calls for none: %v", calls)
 	}
 	if err := c.EditTags([]int{1, 2}, 5, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetManyMonitored([]int{3}, true); err != nil {
-		t.Fatal(err)
-	}
 	calls, bodies := f.took()
-	if !slices.Equal(calls, []string{"PUT /api/v3/movie/editor", "PUT /api/v3/movie/editor"}) ||
-		fmt.Sprint(bodies[0]) != "map[applyTags:remove movieIds:[1 2] tags:[5]]" || fmt.Sprint(bodies[1]) != "map[monitored:true movieIds:[3]]" {
+	if !slices.Equal(calls, []string{"PUT /api/v3/movie/editor"}) ||
+		fmt.Sprint(bodies[0]) != "map[applyTags:remove movieIds:[1 2] tags:[5]]" {
 		t.Errorf("editor: %v %v", calls, bodies)
 	}
 }
 
-// Below cutoff: the unmonitored films, page after page until the total;
-// an empty page ends it whatever the total says.
-func TestBelowCutoff(t *testing.T) {
-	total := 2500
-	c, f := radarr(t, func(r *http.Request) (int, string) {
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		if r.URL.Query().Get("monitored") != "false" || r.URL.Query().Get("pageSize") != "1000" {
-			return 400, ""
-		}
-		var recs []string
-		for i := (page-1)*1000 + 1; i <= min(page*1000, total); i++ {
-			recs = append(recs, fmt.Sprintf(`{"id":%d}`, i))
-		}
-		return 200, fmt.Sprintf(`{"totalRecords":%d,"records":[%s]}`, total, strings.Join(recs, ","))
-	})
-	got, err := c.BelowCutoff()
-	if err != nil || len(got) != 2500 || got[2499] != 2500 {
-		t.Fatalf("%d %v", len(got), err)
-	}
-	if calls, _ := f.took(); len(calls) != 3 {
-		t.Errorf("pages: %d", len(calls))
-	}
-	// Says more than it has: page 2 is empty, and the end.
-	c2, f2 := radarr(t, func(r *http.Request) (int, string) {
-		if r.URL.Query().Get("page") == "1" {
-			return 200, `{"totalRecords":5000,"records":[{"id":1}]}`
-		}
-		return 200, `{"totalRecords":5000,"records":[]}`
-	})
-	if got, err := c2.BelowCutoff(); err != nil || len(got) != 1 {
-		t.Errorf("an empty page: %v %v", got, err)
-	}
-	if calls, _ := f2.took(); len(calls) != 2 {
-		t.Errorf("pages after an empty one: %d", len(calls))
-	}
-}
-
-// What the rest reads: exclusions by TMDB ID (none without one), whether
-// a film has its file, the queue, a search's command, imports.
+// What the rest reads: the films, the queue, a film wanted (monitored,
+// then searched), imports.
 func TestReads(t *testing.T) {
 	c, f := radarr(t, func(r *http.Request) (int, string) {
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v3/exclusions":
-			return 200, `[{"tmdbId":42},{"tmdbId":0},{"tmdbId":7}]`
-		case "GET /api/v3/movie/7":
-			return 200, `{"hasFile":true}`
+		case "GET /api/v3/movie":
+			return 200, `[{"id":7,"tmdbId":949,"hasFile":true,"isAvailable":true},{"id":8,"tmdbId":5,"digitalRelease":"2027-02-01T00:00:00Z","physicalRelease":"2027-01-10T00:00:00Z"}]`
 		case "GET /api/v3/movie/8":
-			return 404, `{}`
+			return 200, `{"id":8,"monitored":false,"title":"Later"}`
+		case "PUT /api/v3/movie/8":
+			return 202, `{}`
 		case "GET /api/v3/queue/details":
 			return 200, `[{"id":1,"downloadId":"ABC","movieId":7,"status":"downloading","size":100,"sizeleft":40,"estimatedCompletionTime":"2026-11-26T10:00:00Z"}]`
 		case "POST /api/v3/command":
@@ -196,25 +124,22 @@ func TestReads(t *testing.T) {
 		}
 		return 404, ``
 	})
-	if ex, err := c.Exclusions(); err != nil || len(ex) != 2 || !ex[42] || !ex[7] || ex[0] {
-		t.Errorf("exclusions: %v %v", ex, err)
-	}
-	if has, err := c.MovieHasFile(7); err != nil || !has {
-		t.Errorf("has its file: %v %v", has, err)
-	}
-	if _, err := c.MovieHasFile(8); err == nil {
-		t.Error("a film gone: no error")
+	movies, err := c.Movies()
+	if err != nil || len(movies) != 2 || !movies[0].HasFile || movies[0].TMDBID != 949 || movies[1].IsAvailable ||
+		!movies[1].Release().Equal(time.Date(2027, 1, 10, 0, 0, 0, 0, time.UTC)) || !movies[0].Release().IsZero() {
+		t.Errorf("films: %+v %v", movies, err)
 	}
 	q, err := c.FullQueue()
 	if err != nil || len(q) != 1 || q[0].SizeLeft != 40 || q[0].EstimatedCompletion == nil || q[0].DownloadID != "ABC" {
 		t.Errorf("queue: %+v %v", q, err)
 	}
 	f.took()
-	if id, err := c.SearchMovie(7); err != nil || id != 99 {
-		t.Errorf("search: %d %v", id, err)
+	if err := c.WantMovie(8); err != nil {
+		t.Errorf("want: %v", err)
 	}
-	if _, bodies := f.took(); fmt.Sprint(bodies[0]) != "map[movieIds:[7] name:MoviesSearch]" {
-		t.Errorf("search command: %v", bodies)
+	if calls, bodies := f.took(); !slices.Equal(calls, []string{"GET /api/v3/movie/8", "PUT /api/v3/movie/8", "POST /api/v3/command"}) ||
+		bodies[0]["monitored"] != true || bodies[0]["title"] != "Later" || fmt.Sprint(bodies[1]) != "map[movieIds:[8] name:MoviesSearch]" {
+		t.Errorf("want: %v %v", calls, bodies)
 	}
 	events, newest, err := c.ImportEventsSince(time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC))
 	if err != nil || len(events) != 1 || !newest.Equal(time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)) {

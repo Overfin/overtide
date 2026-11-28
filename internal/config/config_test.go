@@ -903,20 +903,20 @@ func TestSharesAmongFoldersAddedOrGone(t *testing.T) {
 	}
 }
 
-// A folder left at the server-wide limits keeps none of its own; one
+// A folder left at the server-wide limit keeps none of its own; one
 // changed, or one that had its own, keeps the number sent.
-func TestFolderLimits(t *testing.T) {
+func TestFolderTitles(t *testing.T) {
 	var c Config
 	c.Adding.TitlesPerDay = 10
 	own := 10
 	c.Storage.DeviceThresholds = map[string]DeviceThreshold{"/data": {Folders: map[string]FolderSettings{"/data/own": {TitlesPerDay: &own}}}}
-	if titles, upgrades := c.FolderLimits("/data/films", 10, 0); titles != nil || upgrades != nil {
-		t.Errorf("left as it came: %v %v", titles, upgrades)
+	if titles := c.FolderTitles("/data/films", 10); titles != nil {
+		t.Errorf("left as it came: %v", titles)
 	}
-	if titles, upgrades := c.FolderLimits("/data/films", 4, 2); titles == nil || *titles != 4 || upgrades == nil || *upgrades != 2 {
-		t.Errorf("changed: %v %v", titles, upgrades)
+	if titles := c.FolderTitles("/data/films", 4); titles == nil || *titles != 4 {
+		t.Errorf("changed: %v", titles)
 	}
-	if titles, _ := c.FolderLimits("/data/own", 10, 0); titles == nil || *titles != 10 {
+	if titles := c.FolderTitles("/data/own", 10); titles == nil || *titles != 10 {
 		t.Errorf("its own: %v", titles)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/overfin/overtide/internal/cleanup"
 	"github.com/overfin/overtide/internal/inventory"
 	"github.com/overfin/overtide/internal/model"
-	"github.com/overfin/overtide/internal/pacing"
 	"github.com/overfin/overtide/internal/product"
 	"github.com/overfin/overtide/internal/tasks"
 )
@@ -38,9 +37,8 @@ type Server struct {
 	// its session is still valid; tests shorten it.
 	sseHeartbeat time.Duration
 	loginLimiter *loginLimiter
-	// adder and pacer are adding's, given by SetAdding.
+	// adder is adding, given by SetAdding.
 	adder *adding.Service
-	pacer *pacing.Pacer
 	// problemsCache is the failed removals as last read (see problems).
 	problemsMu    sync.Mutex
 	problemsCache []problemJSON
@@ -89,8 +87,6 @@ func (server *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", server.page)
 	mux.HandleFunc("GET /healthz", func(response http.ResponseWriter, _ *http.Request) { _, _ = response.Write([]byte("ok")) })
-	// Radarr's and Sonarr's events: outside the sign-in, with their secret.
-	mux.HandleFunc("POST /events/arr", server.arrEvents) // adding.EventsPath
 	mux.HandleFunc("GET /ui/events", server.uiEvents)
 	mux.HandleFunc("GET /ui/status", server.uiStatus)
 
@@ -117,18 +113,10 @@ func (server *Server) routes() http.Handler {
 	server.settingsRoutes(mux)
 	mux.HandleFunc("GET /api/history/problems", server.historyProblems)
 	mux.HandleFunc("POST /api/history/{id}/dismiss", server.historyDismiss)
-	mux.HandleFunc("GET /api/adding", server.addingReady(server.addingList))
-	mux.HandleFunc("GET /api/adding/now", server.addingReady(server.nowPanel))
-	mux.HandleFunc("GET /api/adding/trackers", server.addingReady(server.addingTrackers))
+	mux.HandleFunc("GET /api/adding", server.addingReady(server.addingPage))
 	mux.HandleFunc("POST /api/adding/run", server.addingReady(server.addingRun))
-	mux.HandleFunc("POST /api/adding/clear", server.addingReady(server.addingClear))
-	mux.HandleFunc("POST /api/adding/remove", server.addingReady(server.addingRemove))
-	mux.HandleFunc("GET /api/adding/upgrades", server.addingReady(server.addingUpgrades))
 	mux.HandleFunc("GET /api/statistics", server.statistics)
 	mux.HandleFunc("GET /api/statistics/measures", server.statisticsMeasures)
-	mux.HandleFunc("GET /api/adding/imports", server.addingReady(server.importsList))
-	mux.HandleFunc("GET /api/adding/imports/{service}/{download}", server.addingReady(server.importOptions))
-	mux.HandleFunc("POST /api/adding/imports/{service}/{download}", server.addingReady(server.importChoose))
 	mux.HandleFunc("GET /api/settings/adding", server.addingReady(server.addingSettings))
 	mux.HandleFunc("PUT /api/settings/adding", server.addingReady(server.addingSettingsSave))
 	mux.HandleFunc("GET /api/destinations/options", server.addingReady(server.destinationOptions))

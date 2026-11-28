@@ -233,12 +233,11 @@ type deviceSettingsJSON struct {
 
 // folderSettingsJSON is one root folder in a disk's settings window.
 type folderSettingsJSON struct {
-	Path           string  `json:"path"`
-	Service        string  `json:"service"`
-	Bytes          uint64  `json:"bytes"`
-	SharePercent   float64 `json:"sharePercent"`
-	TitlesPerDay   int     `json:"titlesPerDay"`
-	UpgradesPerDay int     `json:"upgradesPerDay"`
+	Path         string  `json:"path"`
+	Service      string  `json:"service"`
+	Bytes        uint64  `json:"bytes"`
+	SharePercent float64 `json:"sharePercent"`
+	TitlesPerDay int     `json:"titlesPerDay"`
 }
 
 // apiDeviceSettings is a device's settings window: its whole identity
@@ -264,7 +263,7 @@ func (server *Server) apiDeviceSettings(w http.ResponseWriter, r *http.Request) 
 			shares := device.Shares(cfg)
 			for _, folder := range device.Folders {
 				out.Folders = append(out.Folders, folderSettingsJSON{Path: folder.Path, Service: folder.Service, Bytes: folder.Bytes,
-					SharePercent: shares[folder.Path], TitlesPerDay: cfg.TitlesPerDayFor(folder.Path), UpgradesPerDay: cfg.UpgradesPerDayFor(folder.Path)})
+					SharePercent: shares[folder.Path], TitlesPerDay: cfg.TitlesPerDayFor(folder.Path)})
 			}
 			break
 		}
@@ -285,8 +284,7 @@ func (server *Server) apiSetDeviceSettings(w http.ResponseWriter, r *http.Reques
 		cfg := server.inv.Config()
 		folders = make(map[string]config.FolderSettings, len(in.Folders))
 		for _, folder := range in.Folders {
-			titles, upgrades := cfg.FolderLimits(folder.Path, folder.TitlesPerDay, folder.UpgradesPerDay)
-			folders[folder.Path] = config.FolderSettings{SharePercent: folder.SharePercent, TitlesPerDay: titles, UpgradesPerDay: upgrades}
+			folders[folder.Path] = config.FolderSettings{SharePercent: folder.SharePercent, TitlesPerDay: cfg.FolderTitles(folder.Path, folder.TitlesPerDay)}
 		}
 	}
 	if err := server.inv.SetDeviceThreshold(in.Path, in.Name, in.TargetUsagePercent, in.CriticalUsagePercent, in.AutomaticRemovalEnabled, folders); err != nil {

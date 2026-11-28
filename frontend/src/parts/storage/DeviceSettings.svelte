@@ -58,10 +58,9 @@
     if (String(target).trim() === '' || !Number.isFinite(t)) throw new Error('target_usage_percent must be a number');
     if (String(critical).trim() === '' || !Number.isFinite(c)) throw new Error('critical_usage_percent must be a number');
     const sent = folders.map((f, i) => {
-      const titles = Number(f.titlesPerDay), upgrades = Number(f.upgradesPerDay);
+      const titles = Number(f.titlesPerDay);
       if (!Number.isInteger(titles) || titles < 1) throw new Error(`Titles a day in ${f.path} must be 1 or more`);
-      if (!Number.isInteger(upgrades) || upgrades < 0) throw new Error(`Upgrades a day in ${f.path} must be 0 or more`);
-      return { path: f.path, sharePercent: sharing ? shares[i] : 0, titlesPerDay: titles, upgradesPerDay: upgrades };
+      return { path: f.path, sharePercent: sharing ? shares[i] : 0, titlesPerDay: titles };
     });
     await put('/api/storage/device', { path, name, targetUsagePercent: t, criticalUsagePercent: c, automaticRemovalEnabled: enabled, folders: sent });
     saved();
@@ -88,23 +87,22 @@
       {#if folders.length > 1}
         <label class="inline"><input type="checkbox" bind:checked={sharing} onchange={toggleSharing} /> Share this disk between its root folders</label>
         {#if sharing}
-          <p class="muted">Each root folder gets a part of the disk's space up to the target. One over its part gets nothing added and no upgrades. When the disk needs room, removal takes from the folders over their part, one title at a time, the furthest over first.</p>
+          <p class="muted">Each root folder gets a part of the disk's space up to the target. One over its part gets nothing added. When the disk needs room, removal takes from the folders over their part, one title at a time, the furthest over first.</p>
           <ShareBar {folders} bind:shares capacity={shared} />
         {/if}
       {/if}
       <table class="folder-limits">
-        <thead><tr><th scope="col">Root folder</th><th scope="col">Titles a day</th><th scope="col">Upgrades a day</th></tr></thead>
+        <thead><tr><th scope="col">Root folder</th><th scope="col">Titles a day</th></tr></thead>
         <tbody>
           {#each folders as folder (folder.path)}
             <tr>
               <th scope="row">{folder.path}</th>
               <td><input type="number" min="1" max="500" bind:value={folder.titlesPerDay} aria-label="Titles a day in {folder.path}" /></td>
-              <td><input type="number" min="0" max="500" bind:value={folder.upgradesPerDay} aria-label="Upgrades a day in {folder.path}" /></td>
             </tr>
           {/each}
         </tbody>
       </table>
-      <p class="muted">Titles a day: how many titles may start downloading there in 24 hours, a series counting once per season; past it, they wait. Upgrades a day: how many searches for a better copy may go for what's there in 24 hours; 0 is none. Folders left at the number they came with share one count; one given a number of its own counts apart.</p>
+      <p class="muted">Titles a day: how many of Overfin's suggestions may be added there in 24 hours, a series counting once; past it, they wait. Wishes don't count. Folders left at the number they came with share one count; one given a number of its own counts apart.</p>
     {/if}
   {/if}
 </FormModal>

@@ -48,20 +48,3 @@ func TestTorrentKeys(t *testing.T) {
 		t.Errorf("share keys: %v", got)
 	}
 }
-
-// Overtide's own tags (what it added) apart from what "Manage all" took;
-// either is managed; unknown IDs are no tag.
-func TestOwnAndManagedLabels(t *testing.T) {
-	labels := map[int]string{1: "Overtide-Requested", 2: "overtide-found", 3: "keep-me"}
-	if !IsOwnTag("OVERTIDE-ADDED") || IsOwnTag(TagFound) || IsOwnTag(TagIgnore) {
-		t.Error("own tags")
-	}
-	for _, c := range []struct {
-		ids          []int
-		own, managed bool
-	}{{[]int{1}, true, true}, {[]int{2}, false, true}, {[]int{3, 9}, false, false}, {nil, false, false}} {
-		if HasOwnLabel(c.ids, labels) != c.own || HasManagedLabel(c.ids, labels) != c.managed {
-			t.Errorf("%v: own %v managed %v", c.ids, HasOwnLabel(c.ids, labels), HasManagedLabel(c.ids, labels))
-		}
-	}
-}

@@ -9,8 +9,8 @@ storage: the files on disk and their physical identity, the torrents and
 their history, the space and traffic each device and connection allows. It
 combines attributable facts and authoritative actions across the *arr stack
 to decide what the server keeps, which no application can decide on its
-own. It also adds titles (internal/adding), which was a separate app,
-Overswell, until 2026-11.
+own. It also decides which titles to add (internal/adding), which was a
+separate app, Overswell, until 2026-11: Radarr and Sonarr fetch them.
 
 Overtide was built from Stewarr 0.5.0, a standalone coordination layer for
 the *arr stack, and keeps its model: file and storage management first,
@@ -112,10 +112,9 @@ they received without polling.
 Shared resource claims may overlap; an exclusive claim conflicts with every
 claim on the same named resource. Claims are acquired atomically and remain
 held until the runner exits, including during cooperative cancellation.
-Claims are held for a whole run, so a long run touching files now and then
-(adding's pass) doesn't claim them: it holds them in process for each step
-that moves or deletes files (inventory's ShareFiles), and a removal takes
-them alone (LockFiles), waiting for the step under way at most.
+A removal takes the files alone (inventory's LockFiles); adding, which
+changes no file itself, takes them the same way for the one thing it ever
+removes (a series of its own that never completed, through Sonarr).
 Priority selects only among resource-safe work. Emergency and mutation work may
 request interruption from explicitly interruptible work, while
 non-interruptible work reaches its safe boundary. Bounded aging prevents routine
@@ -155,8 +154,7 @@ Current tasks:
 - File reconciliation — service/file-identity reconciliation, sparse (currently 12h).
 - Automatic removal — evaluates each device's cleanup plan every 15 minutes, in confirm or automatic mode.
 - Removal operations — confirmed removals, run as exclusive mutation tasks.
-- Overfin's suggestions — what Overfin suggests adding and what people wished for, into the waiting list, every hour.
-- Try the titles — adding's pass: follows what's downloading, then searches for the waiting titles, every 15 minutes.
+- Adding — every 5 minutes: reads Radarr's and Sonarr's titles and queues, watches what Overtide added, tells Overfin what became of the wishes, and adds the next titles (wishes, then Overfin's suggestions, read every 30 minutes).
 
 Future tasks may include full reconciliation, storage capability scans, statistics maintenance and service-specific reconciliation. Schedules should eventually be configurable through the GUI.
 
@@ -240,19 +238,17 @@ The long-term optimization question is:
 A service type exists only when Overtide has a defined adapter for it.
 Configuration cannot create a generic service merely by supplying a URL or
 filesystem root. The currently defined types are Radarr, Sonarr, qBittorrent,
-Overfin and Prowlarr (one; it only paces adding's searches). Overfin's scores
+Overfin and Prowlarr (one; only its health is shown). Overfin's scores
 are the Retention Value (internal/valuation, applyOverfinValue), and their
 reliability gates automatic planning.
 
 Clients and drivers: internal/services/* are the apps' APIs as they are
 (radarr and sonarr share internal/services/arr). Drivers sit above them and
-keep each app's mechanics to themselves: internal/sonarrdriver and
-internal/radarrdriver for what adding asks of Sonarr and Radarr, and
-internal/torrentdriver for the torrent client, whose calls are tried again
-when the connection fails for a moment (reads briefly, removals for about a
-minute and a half). Adding reaches Sonarr and Radarr through their drivers,
-and all of Overtide reaches the torrent client through its driver; the
-inventory and removal still call the Radarr and Sonarr clients themselves.
+keep each app's mechanics to themselves: internal/torrentdriver for the
+torrent client, whose calls are tried again when the connection fails for a
+moment (reads briefly, removals for about a minute and a half). All of
+Overtide reaches the torrent client through its driver; adding, the
+inventory and removal call the Radarr and Sonarr clients themselves.
 
 Adapters participate through explicit capabilities. An adapter need not
 subscribe to the File management layer to contribute value, request,

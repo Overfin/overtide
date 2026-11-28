@@ -19,10 +19,7 @@
   import Tasks from './pages/Tasks.svelte';
   import History from './pages/History.svelte';
   import Settings from './pages/Settings.svelte';
-  import AddingNow from './pages/AddingNow.svelte';
-  import AddingWaiting from './pages/AddingWaiting.svelte';
-  import AddingSeasons from './pages/AddingSeasons.svelte';
-  import AddingUpgrades from './pages/AddingUpgrades.svelte';
+  import Adding from './pages/Adding.svelte';
   import Removal from './pages/Removal.svelte';
   import Kept from './pages/Kept.svelte';
   import Statistics from './pages/Statistics.svelte';
@@ -38,9 +35,6 @@
   const icons: Record<string, string[]> = {
     home: ['M3 11l9-7 9 7', 'M5 10v10h14V10', 'M10 20v-6h4v6'],
     adding: ['M12 5v14', 'M5 12h14'],
-    waiting: ['M4 6h16', 'M4 12h10', 'M4 18h6', 'M18 14v6', 'M15 17h6'],
-    seasons: ['M4 5h16v14H4z', 'M4 9h16', 'M9 13h6'],
-    upgrades: ['M12 19V5', 'M5 12l7-7 7 7'],
     removal: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
     kept: ['M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z'],
     statistics: ['M4 20V10', 'M10 20V4', 'M16 20v-7', 'M3 20h18'],
@@ -55,14 +49,9 @@
   };
   const nav: NavGroup[] = [
     { items: [{ href: '/', label: 'Home', icon: icons.home }, { href: '/statistics', label: 'Statistics', icon: icons.statistics }] },
-    { label: 'Adding', items: [
-      { href: '/adding', label: 'Now', icon: icons.adding },
-      { href: '/adding/waiting', label: 'Waiting', icon: icons.waiting },
-      { href: '/adding/seasons', label: 'Seasons & episodes', icon: icons.seasons },
-      { href: '/adding/upgrades', label: 'Upgrades', icon: icons.upgrades },
-    ] },
-    { label: 'Removing', items: [
-      { href: '/removal', label: 'Plan', icon: icons.removal },
+    { label: 'Renewal', items: [
+      { href: '/adding', label: 'Adding', icon: icons.adding },
+      { href: '/removal', label: 'Removal plan', icon: icons.removal },
       { href: '/removal/kept', label: 'Kept', icon: icons.kept },
     ] },
     { label: 'Media', items: [
@@ -86,10 +75,7 @@
   const page = $derived.by(() => {
     const p = route.path;
     if (p === '/' || p === '') return { show: Home, active: '/' };
-    if (p === '/adding') return { show: AddingNow, active: '/adding' };
-    if (p === '/adding/waiting') return { show: AddingWaiting, active: '/adding/waiting' };
-    if (p === '/adding/seasons') return { show: AddingSeasons, active: '/adding/seasons' };
-    if (p === '/adding/upgrades') return { show: AddingUpgrades, active: '/adding/upgrades' };
+    if (p === '/adding' || p.startsWith('/adding/')) return { show: Adding, active: '/adding' };
     if (p === '/library') return { show: Library, active: '/library' };
     if (p.startsWith('/library/') || p.startsWith('/media/')) return { show: Media, active: '/library' };
     if (p === '/torrents') return { show: Torrents, active: '/torrents' };
