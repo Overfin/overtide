@@ -129,17 +129,56 @@ func fileTitle(file string) string {
 	return strings.Trim(strings.NewReplacer(".", " ", "_", " ").Replace(rest), " -")
 }
 
-// match is the episodes whose title is the file's: as it is, else without
-// what's in parentheses ("The Final Break (The Old Ball and Chain & Free)"
-// is The Final Break).
+// match is the episode whose title is the file's, as it is; else the
+// episodes its parentheses name, every one of them (a file holding parts:
+// "The Final Break (The Old Ball and Chain & Free)" is The Old Ball and
+// Chain and Free); else the episode whose title is the file's without its
+// parentheses (The Final Break). Nil when none is one episode for sure.
 func (index titleIndex) match(title string) []int {
-	if ids := index[comparableTitle(title)]; len(ids) > 0 {
+	if ids := index[comparableTitle(title)]; len(ids) == 1 {
 		return ids
 	}
+	if parts := index.parts(title); len(parts) > 1 {
+		return parts
+	}
 	if bare := parenthesized.ReplaceAllString(title, " "); bare != title {
-		return index[comparableTitle(bare)]
+		if ids := index[comparableTitle(bare)]; len(ids) == 1 {
+			return ids
+		}
 	}
 	return nil
+}
+
+// partSplit is what separates the parts a parenthesis names.
+var partSplit = regexp.MustCompile(`\s*(?:&|\+|/|;)\s*`)
+
+// parts are the episodes a title's parentheses name, each one episode for
+// sure, every name matched, at least two: nil else. A parenthesis is one
+// title ("(Breaking and Entering)"), or several split by "&", "+", "/" or
+// ";" ("(The Old Ball and Chain & Free)").
+func (index titleIndex) parts(title string) []int {
+	var out []int
+	groups := parenthesized.FindAllString(title, -1)
+	for _, group := range groups {
+		group = strings.Trim(strings.TrimSpace(group), "()[]")
+		if ids := index[comparableTitle(group)]; len(ids) == 1 {
+			out = append(out, ids[0])
+			continue
+		}
+		for _, name := range partSplit.Split(group, -1) {
+			ids := index[comparableTitle(name)]
+			if len(ids) != 1 {
+				return nil
+			}
+			out = append(out, ids[0])
+		}
+	}
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 // parenthesized is a part of a title in parentheses or brackets.
@@ -166,7 +205,14 @@ var noTitle = regexp.MustCompile(`^(?:(?:episode|episodio|chapter|chapitre|part|
 type titleIndex map[string][]int
 
 func (index titleIndex) add(title string, id int) {
-	key := comparableTitle(title)
+	index.addKey(comparableTitle(title), id)
+	// Known by its title without its parentheses too: "Free (2)" is Free.
+	if bare := parenthesized.ReplaceAllString(title, " "); bare != title {
+		index.addKey(comparableTitle(bare), id)
+	}
+}
+
+func (index titleIndex) addKey(key string, id int) {
 	if key == "" || noTitle.MatchString(key) || slices.Contains(index[key], id) {
 		return
 	}
@@ -403,7 +449,7 @@ func identifyWith(files []sonarr.ImportItem, episodes []sonarr.Episode, orders *
 			c.byTitle = true
 			c.episodes = match
 			// A file of several episodes keeps them, the title being one's.
-			if len(ids) > 1 && slices.Contains(ids, match[0]) {
+			if len(match) == 1 && len(ids) > 1 && slices.Contains(ids, match[0]) {
 				c.episodes = ids
 			}
 			choices = append(choices, c)

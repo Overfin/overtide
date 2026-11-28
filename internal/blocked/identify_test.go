@@ -377,8 +377,18 @@ func TestTitleWithoutParentheses(t *testing.T) {
 	index := titleIndex{}
 	index.add("The Final Break", 3)
 	index.add("Free (2)", 2)
-	if got := index.match(fileTitle("/d/Prison Break S04E23-24 The Final Break (The Old Ball and Chain & Free).mkv")); !slices.Equal(got, []int{3}) {
+	if got := index.match(fileTitle("/d/Prison Break S04E23-24 The Final Break (The Old Ball and Chain & Something).mkv")); !slices.Equal(got, []int{3}) {
 		t.Errorf("without its parentheses: %v", got)
+	}
+	// The parts named, when each is an episode: those, before the whole.
+	index.add("The Old Ball and Chain (1)", 1)
+	if got := index.match(fileTitle("/d/Prison Break S04E23-24 The Final Break (The Old Ball and Chain & Free).mkv")); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("its parts: %v", got)
+	}
+	index.add("Scylla", 41)
+	index.add("Breaking and Entering", 42)
+	if got := index.match("& 2 (Scylla) (Breaking and Entering)"); !slices.Equal(got, []int{41, 42}) {
+		t.Errorf("a parenthesis each: %v", got)
 	}
 	if got := index.match("Free (2)"); !slices.Equal(got, []int{2}) {
 		t.Errorf("as it is: %v", got)
