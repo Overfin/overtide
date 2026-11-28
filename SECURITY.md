@@ -196,6 +196,9 @@ Words used below:
       own files (as the torrent client lists them), only to episodes or a
       film without a file, and takes a settled or ignored download out of
       the queue without removing it from the client or blocklisting it.
+      Once an hour, it also has Sonarr import again, as a copy, a torrent's
+      file holding several episodes that Sonarr filed as the first alone,
+      the next without a file: Sonarr replaces that episode's file.
       It deletes nothing itself, and each import waits for a removal under
       way (and a removal for it).
 

@@ -27,6 +27,7 @@ type arrs struct {
 	// sonarrQueue and radarrQueue are their queue records.
 	sonarrQueue, radarrQueue []map[string]any
 	episodes                 []map[string]any
+	episodeFiles             []map[string]any
 	films                    map[int]map[string]any
 	// files: a download's files as manual import lists them.
 	files map[string][]map[string]any
@@ -69,9 +70,21 @@ func (f *arrs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"id": 5, "title": "Show", "path": "/tv/Show", "seriesType": "standard"})
 	case path == "/api/v3/episode":
 		write(f.episodes)
+	case path == "/api/v3/episodefile":
+		write(f.episodeFiles)
+	case path == "/api/v3/wanted/missing":
+		var missing []map[string]any
+		for _, e := range f.episodes {
+			if e["hasFile"] != true {
+				missing = append(missing, e)
+			}
+		}
+		write(map[string]any{"totalRecords": len(missing), "records": missing})
 	case strings.HasPrefix(path, "/api/v3/movie/"):
 		id, _ := strconv.Atoi(strings.TrimPrefix(path, "/api/v3/movie/"))
 		write(f.films[id])
+	case path == "/api/v3/manualimport" && r.URL.Query().Get("folder") != "":
+		write(f.files["folder:"+r.URL.Query().Get("folder")])
 	case path == "/api/v3/manualimport":
 		write(f.files[r.URL.Query().Get("downloadId")])
 	case path == "/api/v3/command" && r.Method == http.MethodPost:
@@ -87,7 +100,7 @@ func (f *arrs) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 				}
-				f.imported = append(f.imported, "sonarr "+file["path"].(string)+"→"+strings.Join(ids, ","))
+				f.imported = append(f.imported, "sonarr "+file["path"].(string)+"→"+strings.Join(ids, ",")+" "+body["importMode"].(string))
 			} else {
 				id := int(file["movieId"].(float64))
 				f.films[id]["hasFile"] = true
@@ -181,7 +194,7 @@ func TestSeriesSettled(t *testing.T) {
 	s.pack()
 	s.run()
 	imported, forgot := s.arrs.took()
-	if !slices.Equal(imported, []string{"sonarr /downloads/Saison 1/Show.S01E02.The.Middle.mkv→12", "sonarr /downloads/Saison 1/Show.S01E03.The.End.mkv→13"}) || len(forgot) != 0 {
+	if !slices.Equal(imported, []string{"sonarr /downloads/Saison 1/Show.S01E02.The.Middle.mkv→12 auto", "sonarr /downloads/Saison 1/Show.S01E03.The.End.mkv→13 auto"}) || len(forgot) != 0 {
 		t.Fatalf("first run: %v %v", imported, forgot)
 	}
 	s.run()
@@ -212,7 +225,7 @@ func TestSeriesWaitsThenChosen(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.run()
-	if imported, _ := s.arrs.took(); !slices.Equal(imported, []string{"sonarr /downloads/Saison 1/Show.Bonus.mkv→13"}) {
+	if imported, _ := s.arrs.took(); !slices.Equal(imported, []string{"sonarr /downloads/Saison 1/Show.Bonus.mkv→13 auto"}) {
 		t.Fatalf("chosen: %v", imported)
 	}
 	if err := s.service.Choose(Choice{ServiceID: "s", DownloadID: "NOPE", Ignore: true}); err != ErrUnknown {
@@ -327,5 +340,58 @@ func TestAlreadyImported(t *testing.T) {
 	}
 	if w := s.service.Waiting(); len(w.Downloads) != 0 {
 		t.Fatalf("waiting: %+v", w.Downloads)
+	}
+}
+
+// A file's name holds a range of episodes, or doesn't.
+func TestHeldRange(t *testing.T) {
+	for file, want := range map[string][3]int{
+		"/d/Prison Break S04E01 & 2 (Scylla) (Breaking and Entering).mkv": {4, 1, 2},
+		"/d/Show.S01E01-02.Pilot.mkv":                                     {1, 1, 2},
+		"/d/Show.S01E01E02.mkv":                                           {1, 1, 2},
+		"/d/Show - S02E05-E06 - Two.mkv":                                  {2, 5, 6},
+		"/d/Show.S01E01.1080p.mkv":                                        {},
+		"/d/Show.S01E01.2019.mkv":                                         {},
+		"/d/Show.S01E03-01.mkv":                                           {},
+	} {
+		season, first, last, ok := heldRange(file)
+		if got := [3]int{season, first, last}; ok != (want != [3]int{}) || (ok && got != want) {
+			t.Errorf("%s: %v %v", file, got, ok)
+		}
+	}
+}
+
+// A double episode Sonarr filed as its first alone, the next without a
+// file: its torrent's file is imported again with both, as a copy (the
+// torrent seeds on). Not when its name holds one episode, nor in dry run.
+func TestDoubleEpisode(t *testing.T) {
+	for _, c := range []struct {
+		name, mode string
+		want       []string
+	}{
+		{"Show S01E01 & 2 (The Beginning) (The Middle).mkv", config.AddingOn, []string{"sonarr /downloads/Show S01E01 & 2 (The Beginning) (The Middle).mkv→11,12 copy"}},
+		{"Show.S01E01.The.Beginning.mkv", config.AddingOn, nil},
+		{"Show S01E01 & 2 (The Beginning) (The Middle).mkv", config.AddingDryRun, nil},
+	} {
+		s := newSetup(t, c.mode)
+		s.arrs.episodes = []map[string]any{
+			{"id": 11, "seriesId": 5, "seasonNumber": 1, "episodeNumber": 1, "title": "The Beginning", "hasFile": true, "episodeFileId": 501},
+			{"id": 12, "seriesId": 5, "seasonNumber": 1, "episodeNumber": 2, "title": "The Middle", "hasFile": false},
+		}
+		s.arrs.episodeFiles = []map[string]any{{"id": 501, "seriesId": 5, "seasonNumber": 1, "relativePath": "Season 1/Show - S01E01 - The Beginning.mkv"}}
+		s.arrs.files["folder:/downloads"] = []map[string]any{{"path": "/downloads/" + c.name, "folderName": "downloads"}}
+		s.service.twins = func(paths []string) map[string]torrentTwin {
+			out := map[string]torrentTwin{}
+			for _, p := range paths {
+				if p == "/tv/Show/Season 1/Show - S01E01 - The Beginning.mkv" {
+					out[p] = torrentTwin{Path: "/downloads/" + c.name, Hash: "abc"}
+				}
+			}
+			return out
+		}
+		s.run()
+		if imported, _ := s.arrs.took(); !slices.Equal(imported, c.want) {
+			t.Errorf("%s (%s): %v", c.name, c.mode, imported)
+		}
 	}
 }

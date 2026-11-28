@@ -89,10 +89,14 @@ type Service struct {
 	// which a run takes at its start.
 	mu       sync.Mutex
 	choiceMu sync.Mutex
-	// torrentFiles replaces the inventory's in tests.
+	// torrentFiles and twins replace the inventory's in tests.
 	torrentFiles func(ctx context.Context, hash string) ([]string, bool, error)
-	ordersMu     sync.Mutex
-	orders       map[int]cachedOrders
+	twins        func(paths []string) map[string]torrentTwin
+	// doublesAt is when the library was last looked at for double
+	// episodes (doublesEvery).
+	doublesAt time.Time
+	ordersMu  sync.Mutex
+	orders    map[int]cachedOrders
 	// poll is how often an import command is asked about.
 	poll time.Duration
 	// The last run, for the page.
@@ -191,6 +195,15 @@ func (service *Service) Run(ctx context.Context) error {
 			if done {
 				delete(state, d.key())
 			}
+		}
+	}
+	if service.doublesAt.IsZero() || service.now().Sub(service.doublesAt) >= doublesEvery {
+		n, err := service.checkDoubles(ctx, cfg, dryRun)
+		imported += n
+		if err != nil {
+			problems = append(problems, err)
+		} else {
+			service.doublesAt = service.now()
 		}
 	}
 	// A download that left the queue (settled, or removed there) is done.

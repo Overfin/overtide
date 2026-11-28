@@ -64,6 +64,12 @@ func StillGoing(err error) bool {
 // (hardlink) by whether the download still seeds. It returns the command's
 // ID.
 func (client *Client) Import(seriesID int, items []ImportItem) (int, error) {
+	return client.ImportAs(seriesID, items, "auto")
+}
+
+// ImportAs is Import with Sonarr's import mode: "copy" leaves the file
+// where it is (a hardlink, with Sonarr's hardlinks on).
+func (client *Client) ImportAs(seriesID int, items []ImportItem, mode string) (int, error) {
 	files := make([]map[string]any, 0, len(items))
 	for _, item := range items {
 		ids := make([]int, 0, len(item.Episodes))
@@ -77,7 +83,7 @@ func (client *Client) Import(seriesID int, items []ImportItem) (int, error) {
 	var command struct {
 		ID int `json:"id"`
 	}
-	return command.ID, client.Send(http.MethodPost, "/api/v3/command", map[string]any{"name": "ManualImport", "files": files, "importMode": "auto"}, &command)
+	return command.ID, client.Send(http.MethodPost, "/api/v3/command", map[string]any{"name": "ManualImport", "files": files, "importMode": mode}, &command)
 }
 
 // OneSeries is a series as Sonarr has it.
@@ -118,4 +124,34 @@ func (client *Client) Forget(ids []int) error {
 		return nil
 	}
 	return client.Send(http.MethodDelete, "/api/v3/queue/bulk?removeFromClient=false&blocklist=false&skipRedownload=true", map[string]any{"ids": ids}, nil)
+}
+
+// FolderItems returns the files in a folder as Sonarr's manual import reads
+// them, imported already or not. Sonarr pins each to a series by its name;
+// the caller keeps only the files it means.
+func (client *Client) FolderItems(folder string) ([]ImportItem, error) {
+	query := url.Values{"folder": {folder}, "filterExistingFiles": {"false"}}
+	var items []ImportItem
+	return items, client.Patient().Get("/api/v3/manualimport?"+query.Encode(), &items)
+}
+
+// MissingEpisodes are the monitored episodes aired without a file, as
+// Sonarr's Wanted list has them, page after page.
+func (client *Client) MissingEpisodes() ([]Episode, error) {
+	var out []Episode
+	for page := 1; page <= 100; page++ {
+		var answer struct {
+			TotalRecords int       `json:"totalRecords"`
+			Records      []Episode `json:"records"`
+		}
+		query := url.Values{"page": {fmt.Sprint(page)}, "pageSize": {"1000"}, "monitored": {"true"}}
+		if err := client.Get("/api/v3/wanted/missing?"+query.Encode(), &answer); err != nil {
+			return nil, err
+		}
+		out = append(out, answer.Records...)
+		if len(answer.Records) == 0 || len(out) >= answer.TotalRecords {
+			break
+		}
+	}
+	return out, nil
 }
