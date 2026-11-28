@@ -50,10 +50,11 @@ Overtide decides **when to add what**, and watches what happens. Radarr and Sona
 - **Series, a few at a time.** At most 2 suggested series are in progress at once: a new one starts only once one is complete (every aired episode has its file) or stopped progressing. Films don't wait for that.
 - **A series that stops progressing.** No new episode for 7 days, or 21 with a download stuck in the queue: the series frees its place. It stays when its first season is complete; else it's removed whole through Sonarr, files included, and not suggested again for 90 days. Overtide never removes a series it didn't add.
 - **A film not found.** Nothing found for 7 days: the page says so, and Radarr keeps it monitored, to take it when a release appears. A title not out yet waits for its release without its clock running.
-- **Titles a day.** At most so many of Overfin's suggestions are added in 24 hours, in each Radarr or Sonarr root folder given its own number (in its disk's settings on the Storage page), and in all the others together (10 by default; a series counts once). Wishes don't count, and go whatever the series in progress.
+- **Wishes prevail.** A wish goes whatever the day's limit, the series in progress or its folder's share; only a disk past its critical threshold holds it back. It counts toward the day, so suggestions get only what wishes leave.
+- **Titles a day.** At most so many titles are added in 24 hours, in each Radarr or Sonarr root folder given its own number (in its disk's settings on the Storage page), and in all the others together (10 by default; a series counts once).
 - **Cooldown.** A title that left the libraries in the last 6 months isn't suggested again, whoever removed it: Overfin keeps that history (`/apps/v1/history`).
 - **Skip.** Any title in the Adding page's Next list can be skipped: it isn't added, wish or suggestion, until you undo the skip (the Skipped list). Overfin isn't told.
-- **Room.** Nothing is added to a root folder past its disk's critical threshold, or over its share of the disk (below).
+- **Room.** Nothing is added to a root folder past its disk's critical threshold, nor a suggestion to one over its share of the disk (below).
 
 Overtide before this version did much more (its own importer, season-by-season pace, episode searches, upgrades, "Manage all", a webhook in Radarr and Sonarr). At its first run, this one takes away the webhook it made, named "Overtide", and forgets that state. Titles it handled stay in Radarr and Sonarr as they are. Turn Sonarr's **Completed Download Handling** back on (Settings, Download Clients) if you had turned it off for Overtide's importer.
 

@@ -102,7 +102,7 @@
           {/each}
         </tbody>
       </table>
-      <p class="muted">Titles a day: how many of Overfin's suggestions may be added there in 24 hours, a series counting once; past it, they wait. Wishes don't count. Folders left at the number they came with share one count; one given a number of its own counts apart.</p>
+      <p class="muted">Titles a day: how many titles may be added there in 24 hours, a series counting once; past it, suggestions wait. Wishes always go, and count. Folders left at the number they came with share one count; one given a number of its own counts apart.</p>
     {/if}
   {/if}
 </FormModal>

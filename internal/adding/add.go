@@ -156,10 +156,13 @@ func (service *Service) recordLeft(ctx context.Context, cfg config.Config) {
 	}
 }
 
-// add adds the next titles, in order, and says what's still to come. A
-// wish goes whatever the day's limit and the series in progress, only a
-// disk without room stops it; a suggestion also waits for the day's limit
-// of its root folder and, for a series, a free place among SeriesAtOnce.
+// add adds the next titles, in order, and says what's still to come.
+// Wishes prevail: one goes whatever the day's limit, the series in
+// progress, AddsPerRun or its folder's share, only a disk past its
+// critical threshold stops it; it counts toward the day, so suggestions
+// get what wishes leave. A suggestion waits for the day's limit of its
+// root folder, its folder's share and, for a series, a free place among
+// SeriesAtOnce.
 // A wish for a title Radarr or Sonarr already has, without its files, has
 // it monitored and searched for; a suggestion already there is skipped. In
 // dry run nothing is added: the page says what would be.
@@ -179,15 +182,17 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 	}
 	history, avoid := service.times(historyKey), service.times(avoidKey)
 	skipped := service.skipped()
+	// added: suggestions added this run (AddsPerRun; wishes aren't held).
 	added := 0
-	// Added this run toward the day's limit, by count (countKey): folders
-	// without a limit of their own share one.
+	// What dry run would have added toward the day's limit (nothing is
+	// recorded then), by count (countKey): folders without a limit of
+	// their own share one.
 	perRoot := map[string]int{}
 	var next []NextRow
 	seen := map[string]bool{}
 	for _, c := range candidates {
-		if len(next) >= nextShown && added >= AddsPerRun {
-			break
+		if !c.Wish && len(next) >= nextShown && added >= AddsPerRun {
+			break // wishes come first: none is left out
 		}
 		to, err := service.destination(cfg, c)
 		if err != nil {
@@ -216,7 +221,7 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 		}
 		row := NextRow{ID: id, Name: c.Name, Kind: c.Kind, Wish: c.Wish}
 		row.Holding = service.holding(cfg, a, to, c, perRoot, seriesInProgress, dryRun)
-		if row.Holding != "" || added >= AddsPerRun {
+		if row.Holding != "" || (!c.Wish && added >= AddsPerRun) {
 			if len(next) < nextShown {
 				next = append(next, row)
 			}
@@ -251,15 +256,19 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 			if err := service.save(titles); err != nil {
 				log.Printf("[adding] keeping %q: %v", title.Name, err)
 			}
-			if !c.Wish {
-				if err := service.recordStarted(to.root, 1); err != nil {
-					log.Printf("[adding] counting %q toward the day's limit: %v", c.Name, err)
-				}
+			if err := service.recordStarted(to.root, 1); err != nil {
+				log.Printf("[adding] counting %q toward the day's limit: %v", c.Name, err)
 			}
 		}
-		added++
-		if !c.Wish {
+		// A wish counts toward the day too, so suggestions get only what
+		// wishes leave; nothing of the day holds a wish back. Added for
+		// real, it's recorded (recordStarted); in dry run, nothing is, and
+		// the run counts it itself.
+		if dryRun {
 			perRoot[countKey(cfg, service.rootOf(to.root))]++
+		}
+		if !c.Wish {
+			added++
 			if c.Kind == model.Series {
 				seriesInProgress++
 			}
@@ -302,7 +311,7 @@ func (service *Service) holding(cfg config.Config, a arrs, to where, c candidate
 		return "Its service couldn't be read"
 	}
 	if service.Room != nil {
-		if why := service.Room(to.root, dryRun); why != "" {
+		if why := service.Room(to.root, dryRun, c.Wish); why != "" {
 			return why
 		}
 	}

@@ -303,7 +303,8 @@ func TestForget(t *testing.T) {
 // and leaves the list at once; undone, it's added at the next run. Only
 // what's listed can be skipped, only what's skipped undone.
 func TestSkip(t *testing.T) {
-	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
+	// 2 a day: the wish takes one (it counts), One the other.
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 2 })
 	s.fake.suggestions = []map[string]any{film(1, "One"), film(2, "Two"), film(3, "Three")}
 	s.fake.wishes = []map[string]any{film(4, "Wished")}
 	s.run()
@@ -343,7 +344,7 @@ func TestSkip(t *testing.T) {
 // A wish skipped isn't added either.
 func TestSkipWish(t *testing.T) {
 	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 1 })
-	s.service.Room = func(root string, _ bool) string { return "Its disk has no room" }
+	s.service.Room = func(root string, _, _ bool) string { return "Its disk has no room" }
 	s.fake.wishes = []map[string]any{film(4, "Wished")}
 	s.run()
 	if err := s.service.Skip("r|movie:4"); err != nil {
@@ -382,5 +383,58 @@ func TestSavedAsAdded(t *testing.T) {
 	}
 	if titles := s.titles(); titles["Heat"].State != InProgress {
 		t.Fatalf("not kept as added: %v", titles)
+	}
+}
+
+// Wishes prevail: past the day's limit, past AddsPerRun, in a folder over
+// its share, all go, and count toward the day, so suggestions get only
+// what's left; a disk past its critical threshold stops them too.
+func TestWishesPrevail(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 3 })
+	over := true
+	s.service.Room = func(root string, _, wish bool) string {
+		if over && !wish {
+			return "Its root folder is over its share"
+		}
+		return ""
+	}
+	for i := 1; i <= AddsPerRun+2; i++ {
+		s.fake.wishes = append(s.fake.wishes, film(100+i, "Wish "+strconv.Itoa(i)))
+	}
+	s.fake.suggestions = []map[string]any{film(1, "Heat")}
+	s.run()
+	titles := s.titles()
+	if len(titles) != AddsPerRun+2 {
+		t.Fatalf("wishes added: %d", len(titles))
+	}
+	// Room again, but the day is used up by the wishes: Heat waits.
+	over = false
+	s.later(RunEvery)
+	s.run()
+	if _, ok := s.titles()["Heat"]; ok {
+		t.Fatal("a suggestion added past a day the wishes used")
+	}
+	view, _ := s.service.View()
+	if len(view.Next) != 1 || !strings.Contains(view.Next[0].Holding, "day's limit") {
+		t.Fatalf("next: %+v", view.Next)
+	}
+	// Past critical, a wish waits too.
+	s.service.Room = func(string, bool, bool) string { return "Its disk is past its critical threshold" }
+	s.fake.wishes = append(s.fake.wishes, film(200, "Late wish"))
+	s.later(RunEvery)
+	s.run()
+	if _, ok := s.titles()["Late wish"]; ok {
+		t.Fatal("a wish added past critical")
+	}
+}
+
+// A real run counts each title once toward the day: under a limit of 2,
+// two suggestions go in one run.
+func TestDayCountedOnce(t *testing.T) {
+	s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Adding.TitlesPerDay = 2 })
+	s.fake.suggestions = []map[string]any{film(1, "One"), film(2, "Two"), film(3, "Three")}
+	s.run()
+	if titles := s.titles(); len(titles) != 2 {
+		t.Fatalf("titles: %v", titles)
 	}
 }

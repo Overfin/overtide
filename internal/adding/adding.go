@@ -150,8 +150,9 @@ type Service struct {
 	mu  sync.Mutex
 	now func() time.Time
 	// Room, when set, says why nothing may be added to a root folder now,
-	// or "": past its disk's critical threshold, say.
-	Room func(rootFolder string, dryRun bool) string
+	// or "": past its disk's critical threshold, say. A wish passes a
+	// folder over its share.
+	Room func(rootFolder string, dryRun, wish bool) string
 	// What Overfin suggests, and when it was read (ReadEvery).
 	suggested   []candidate
 	suggestedAt time.Time
