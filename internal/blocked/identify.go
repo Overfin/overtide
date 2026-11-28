@@ -27,7 +27,7 @@ type waitingFile struct {
 
 // episodeMark is where a file's name gives its number: S03E01 or 3x01, with
 // more episodes after it for a file holding several.
-var episodeMark = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:s\d{1,3}[ ._-]?e\d{1,4}(?:[ ._-]?e\d{1,4})*|\d{1,3}x\d{2,4})(?:[^a-z0-9]|$)`)
+var episodeMark = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:s\d{1,3}[ ._-]?e\d{1,4}(?:[ ._-]?e\d{1,4}|-\d{1,4})*|\d{1,3}x\d{2,4})(?:[^a-z0-9]|$)`)
 
 // seasonMark gives the season in a file's name.
 var seasonMark = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:s(\d{1,3})[ ._-]?e\d|(\d{1,3})x\d{2})`)
@@ -109,11 +109,41 @@ func fileTitle(file string) string {
 	}
 	rest := name[mark[1]:]
 	// What's before the release's words, those included if they come first.
-	if at := releaseWords.FindStringIndex(" " + rest); at != nil {
-		rest = (" " + rest)[:at[0]]
+	// "Final" is a release's word only right after the number (S14E10.FINAL);
+	// after a title's first word, it's the title's ("The Final Break").
+	spaced := " " + rest
+	for from := 0; from < len(spaced); {
+		at := releaseWords.FindStringIndex(spaced[from:])
+		if at == nil {
+			break
+		}
+		start := from + at[0]
+		word := strings.Trim(strings.ToLower(spaced[start:from+at[1]]), " ._-")
+		if word == "final" && strings.Trim(spaced[:start], " ._-") != "" {
+			from = start + 1
+			continue
+		}
+		rest = spaced[:start]
+		break
 	}
 	return strings.Trim(strings.NewReplacer(".", " ", "_", " ").Replace(rest), " -")
 }
+
+// match is the episodes whose title is the file's: as it is, else without
+// what's in parentheses ("The Final Break (The Old Ball and Chain & Free)"
+// is The Final Break).
+func (index titleIndex) match(title string) []int {
+	if ids := index[comparableTitle(title)]; len(ids) > 0 {
+		return ids
+	}
+	if bare := parenthesized.ReplaceAllString(title, " "); bare != title {
+		return index[comparableTitle(bare)]
+	}
+	return nil
+}
+
+// parenthesized is a part of a title in parentheses or brackets.
+var parenthesized = regexp.MustCompile(`\s*[(\[][^)\]]*[)\]]`)
 
 // accents are the letters a title may be written with or without.
 var accents = strings.NewReplacer("à", "a", "á", "a", "â", "a", "ã", "a", "ä", "a", "å", "a", "æ", "ae", "ç", "c", "è", "e", "é", "e", "ê", "e", "ë", "e", "ì", "i", "í", "i", "î", "i", "ï", "i", "ñ", "n", "ò", "o", "ó", "o", "ô", "o", "õ", "o", "ö", "o", "œ", "oe", "ù", "u", "ú", "u", "û", "u", "ü", "u", "ý", "y", "ÿ", "y", "ß", "ss")
@@ -369,7 +399,7 @@ func identifyWith(files []sonarr.ImportItem, episodes []sonarr.Episode, orders *
 			choices = append(choices, c)
 			continue
 		}
-		if match := index[comparableTitle(fileTitle(item.Path))]; len(match) == 1 {
+		if match := index.match(fileTitle(item.Path)); len(match) == 1 {
 			c.byTitle = true
 			c.episodes = match
 			// A file of several episodes keeps them, the title being one's.

@@ -22,6 +22,9 @@ func TestFileTitle(t *testing.T) {
 		"/d/Show.S01E05.mkv":                    "",
 		"/d/No number here.mkv":                 "",
 		`C:\d\Show - S01E02 - Windows Path.mkv`: "Windows Path",
+		"/d/Prison Break S04E23-24 The Final Break (The Old Ball and Chain & Free).mkv": "The Final Break (The Old Ball and Chain & Free)",
+		"/d/Show.S01E01-02.The.Pilot.1080p.mkv":                                         "The Pilot",
+		"/d/Show.S02E10.FiNAL.MULTi.1080p.WEB.mkv":                                      "",
 	} {
 		if got := fileTitle(file); got != want {
 			t.Errorf("%s: %q, want %q", file, got, want)
@@ -365,5 +368,22 @@ func TestMeanings(t *testing.T) {
 	}
 	if got := meanings("/d/Bonus.mp4", episodes, tmdb, orders); len(got) != 0 {
 		t.Errorf("no number: %+v", got)
+	}
+}
+
+// A title with a part in parentheses is matched without it too; as it is
+// first.
+func TestTitleWithoutParentheses(t *testing.T) {
+	index := titleIndex{}
+	index.add("The Final Break", 3)
+	index.add("Free (2)", 2)
+	if got := index.match(fileTitle("/d/Prison Break S04E23-24 The Final Break (The Old Ball and Chain & Free).mkv")); !slices.Equal(got, []int{3}) {
+		t.Errorf("without its parentheses: %v", got)
+	}
+	if got := index.match("Free (2)"); !slices.Equal(got, []int{2}) {
+		t.Errorf("as it is: %v", got)
+	}
+	if got := index.match("Something Else (2)"); got != nil {
+		t.Errorf("no such title: %v", got)
 	}
 }
