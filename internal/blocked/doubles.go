@@ -157,6 +157,12 @@ func (service *Service) fixDoubles(ctx context.Context, client *sonarr.Client, s
 		if len(ids) < 2 || fileOf[byNumber[[2]int{season, first}].EpisodeFileID] != c.library {
 			continue
 		}
+		// A name with titles must name the others too: a double-length
+		// episode the release numbers as two ("S07E22 - E23 - Goodbye,
+		// Michael") is one in Sonarr, whose E23 is another.
+		if named, others := namesTitles(twin.Path, byNumber, season, first, last); named && !others {
+			continue
+		}
 		lacking := false
 		for n := first + 1; n <= last; n++ {
 			lacking = lacking || !byNumber[[2]int{season, n}].HasFile
@@ -196,6 +202,21 @@ func (service *Service) fixDoubles(ctx context.Context, client *sonarr.Client, s
 	}
 	log.Printf("[imports] %s: imported again with all their episodes: %s", series.Title, strings.Join(names, ", "))
 	return len(again), nil
+}
+
+// namesTitles says whether a file's name gives the title of an episode of
+// its range (named), and of one after the first (others).
+func namesTitles(file string, byNumber map[[2]int]sonarr.Episode, season, first, last int) (named, others bool) {
+	name := comparableTitle(path.Base(strings.ReplaceAll(file, `\`, "/")))
+	for n := first; n <= last; n++ {
+		title := comparableTitle(byNumber[[2]int{season, n}].Title)
+		if len(title) < 3 || !strings.Contains(name, title) {
+			continue
+		}
+		named = true
+		others = others || n > first
+	}
+	return named, others
 }
 
 // torrentTwin is a library file's twin in a torrent: the same data (device

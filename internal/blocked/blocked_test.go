@@ -371,6 +371,9 @@ func TestDoubleEpisode(t *testing.T) {
 	}{
 		{"Show S01E01 & 2 (The Beginning) (The Middle).mkv", config.AddingOn, []string{"sonarr /downloads/Show S01E01 & 2 (The Beginning) (The Middle).mkv→11,12 copy"}},
 		{"Show.S01E01.The.Beginning.mkv", config.AddingOn, nil},
+		// One title, the first's: a double-length episode, not two.
+		{"Show - S01E01 - E02 - The Beginning.mkv", config.AddingOn, nil},
+		{"Show.S01E01-02.1080p.mkv", config.AddingOn, []string{"sonarr /downloads/Show.S01E01-02.1080p.mkv→11,12 copy"}},
 		{"Show S01E01 & 2 (The Beginning) (The Middle).mkv", config.AddingDryRun, nil},
 	} {
 		s := newSetup(t, c.mode)
