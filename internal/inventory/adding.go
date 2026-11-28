@@ -77,6 +77,11 @@ func (service *Service) SetAdding(mode string, titlesPerDay int) error {
 	})
 }
 
+// SetImportsMode sets whether Overtide settles blocked imports.
+func (service *Service) SetImportsMode(mode string) error {
+	return service.changeAdding(func(c config.Config) (config.Config, error) { return config.SetImportsMode(c, mode) })
+}
+
 // DestinationOptions are a Radarr's or a Sonarr's root folders and
 // quality profiles.
 type DestinationOptions struct {

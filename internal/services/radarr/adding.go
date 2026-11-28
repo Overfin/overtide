@@ -68,8 +68,9 @@ func (client *Client) WantMovie(movieID int) error {
 
 // Movie is how a film in Radarr stands, for adding.
 type Movie struct {
-	ID     int `json:"id"`
-	TMDBID int `json:"tmdbId"`
+	ID     int    `json:"id"`
+	TMDBID int    `json:"tmdbId"`
+	Title  string `json:"title"`
 	// HasFile: it has its file. IsAvailable: it's out (at its minimum
 	// availability), so Radarr may grab it.
 	HasFile     bool       `json:"hasFile"`
@@ -120,4 +121,10 @@ type QueueItem struct {
 func (client *Client) FullQueue() ([]QueueItem, error) {
 	var items []QueueItem
 	return items, client.Get("/api/v3/queue/details", &items)
+}
+
+// OneMovie is a film as Radarr has it.
+func (client *Client) OneMovie(movieID int) (Movie, error) {
+	var movie Movie
+	return movie, client.Get(fmt.Sprintf("/api/v3/movie/%d", movieID), &movie)
 }

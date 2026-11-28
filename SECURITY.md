@@ -190,6 +190,14 @@ Words used below:
     files: each waits for the other.
 28. Overtide's titles are those adding brought in (tagged `overtide-added` or
     `overtide-requested`).
+    - Settling blocked imports has its own switch (off by default, dry run,
+      on). On, it only acts on downloads Radarr or Sonarr marked blocked in
+      their queues: it has their manual import take some of the download's
+      own files (as the torrent client lists them), only to episodes or a
+      film without a file, and takes a settled or ignored download out of
+      the queue without removing it from the client or blocklisting it.
+      It deletes nothing itself, and each import waits for a removal under
+      way (and a removal for it).
 
 ### Files on disk
 

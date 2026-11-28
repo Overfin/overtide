@@ -6,6 +6,7 @@
   import type { Settings } from '../lib/types-services';
   import PasswordForm from '../parts/settings/PasswordForm.svelte';
   import AddingSettings from '../parts/settings/AddingSettings.svelte';
+  import ImportsSettings from '../parts/settings/ImportsSettings.svelte';
 
   let data = $state<Settings | null>(null);
   let failure = $state('');
@@ -76,6 +77,7 @@
   </Card>
 
   <AddingSettings />
+  <ImportsSettings />
 
   <Card title="Automatic removal">
     <Setting label="Automatic removal" hint={'Disabled: the evaluation never runs. Confirm: it evaluates candidates on schedule but never submits anything — review and remove them yourself. Auto: it submits them on its own. Each service also needs "Include in cleanup plans" ticked in its own settings before anything it owns is planned.'}>

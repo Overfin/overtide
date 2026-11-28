@@ -218,6 +218,11 @@ type Config struct {
 	Services []Service `json:"services"`
 	// Adding is how Overtide brings titles in.
 	Adding AddingConfig `json:"adding"`
+	// Imports is whether Overtide settles the downloads Radarr and Sonarr
+	// blocked: "off" (also what empty means), "dry_run" or "on", as Adding.
+	Imports struct {
+		Mode string `json:"mode,omitempty"`
+	} `json:"imports"`
 	// Radarr, Sonarr, Overfin and QBittorrent are not config keys; they
 	// are populated below from Services for the current single-adapter-per-
 	// type runtime.

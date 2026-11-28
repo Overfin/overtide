@@ -58,6 +58,16 @@ Overtide decides **when to add what**, and watches what happens. Radarr and Sona
 
 Overtide before this version did much more (its own importer, season-by-season pace, episode searches, upgrades, "Manage all", a webhook in Radarr and Sonarr). At its first run, this one takes away the webhook it made, named "Overtide", and forgets that state. Titles it handled stay in Radarr and Sonarr as they are. Turn Sonarr's **Completed Download Handling** back on (Settings, Download Clients) if you had turned it off for Overtide's importer.
 
+## Blocked imports
+
+Radarr's and Sonarr's own import stays on. What they blocked in their queues (a pack in another episode order, files of two segments, a release matched by ID, a film among several files), Overtide can settle, with its own switch in **Settings** (off, dry run, on), every 5 minutes:
+
+- **Series.** The download's own files, as the torrent client lists them (never another download's in a folder of the same name), are told apart by their titles, their numbers when nothing else can be meant by them, an anime's absolute numbers, their lengths against the episodes' (a file of two 11-minute segments), and TMDB's other orders, through Overfin. A file is imported through Sonarr's manual import only when one answer fits, and only to episodes without their file.
+- **Films.** The download's one video file goes to the film Radarr grabbed it for, if the film has none.
+- **What's left waits** on the Adding page, each file with why: Choose episodes (or the film), or Ignore. A download with nothing left to import leaves the queue; its files stay in the torrent client, seeding.
+
+Connect Overfin for TMDB's side of this: Overtide has no TMDB token of its own. Without it, only titles in the files' names settle them.
+
 ## Where titles go
 
 In Settings, **Where titles go** lists the destinations: a Radarr (films) or a Sonarr (series), a root folder and a quality profile, either for one of Overfin's categories or for every title of that kind. A title goes to the first destination of a category it fits (Overfin says which, by what TMDB knows of it: kind, genres, original language, age), else to its kind's "every title". Say, Anime to its own Sonarr and folder, everything else to the usual ones. With no destination for its kind, a title goes to the first Radarr or Sonarr, when that one has a single root folder and quality profile.

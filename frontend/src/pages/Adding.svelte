@@ -9,6 +9,7 @@
   import { short, clock } from '../lib/words-adding';
   import { day } from '../lib/types-library';
   import '../styles/adding.css';
+  import BlockedImports from '../parts/adding/BlockedImports.svelte';
 
   let data = $state<AddingPage | null>(null);
   let failure = $state('');
@@ -109,6 +110,8 @@
       <Empty>Nothing in progress.</Empty>
     {/if}
   </details>
+
+  <BlockedImports />
 
   {#each [{ k: 'movie', label: 'Next films' }, { k: 'series', label: 'Next series' }] as part (part.k)}
     {@const rows = data.next.filter((n) => n.kind === part.k)}

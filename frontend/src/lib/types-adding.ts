@@ -98,3 +98,71 @@ export interface AddingSettings {
   seriesAtOnce: number;
   destinations: Destination[];
 }
+
+/** WaitingFile is a file of a blocked download nothing settles, and why. */
+export interface WaitingFile {
+  path: string;
+  why: string;
+}
+
+/** WaitingImport is a download Radarr or Sonarr blocked that waits. */
+export interface WaitingImport {
+  serviceId: string;
+  downloadId: string;
+  kind: 'movie' | 'series';
+  /** name: the series' or film's; release: the download's. */
+  name: string;
+  release: string;
+  firstSeen: string;
+  files: WaitingFile[];
+  /** In dry run, what would be imported. */
+  wouldImport?: string[];
+  /** The torrent client doesn't have it: none of its files is imported. */
+  notInClient?: boolean;
+  /** You said something already; the next run does it. */
+  chosen?: boolean;
+}
+
+export interface Imports {
+  mode: string;
+  downloads: WaitingImport[];
+  lastRun?: string;
+  lastError?: string;
+  imported: number;
+}
+
+export interface EpisodeOption {
+  id: number;
+  season: number;
+  episode: number;
+  title: string;
+  /** translated: TMDB's name in the server's language. */
+  translated?: string;
+  airDate?: string;
+  /** runtime: TMDB's, in minutes. */
+  runtime?: number;
+}
+
+/** Meaning is what a file's number means in one order. */
+export interface Meaning {
+  order: string;
+  season: number;
+  episode: number;
+  title?: string;
+  translated?: string;
+  airDate?: string;
+  runtime?: number;
+  missing?: boolean;
+}
+
+export interface FileFacts {
+  /** seconds: how long the file lasts, absent when it can't be read. */
+  seconds?: number;
+  meanings: Meaning[];
+}
+
+export interface ImportOptions {
+  episodes: EpisodeOption[];
+  guesses: Record<string, number[]>;
+  files: Record<string, FileFacts>;
+}

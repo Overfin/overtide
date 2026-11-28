@@ -132,3 +132,16 @@ func SetAddingMode(configuration Config, mode string) (Config, error) {
 	updated.Adding.Mode = mode
 	return updated, nil
 }
+
+// SetImportsMode sets whether Overtide settles blocked imports: AddingOff,
+// AddingDryRun or AddingOn.
+func SetImportsMode(configuration Config, mode string) (Config, error) {
+	switch mode {
+	case AddingOff, AddingDryRun, AddingOn:
+	default:
+		return configuration, fmt.Errorf("blocked imports mode must be one of %q, %q, %q", AddingOff, AddingDryRun, AddingOn)
+	}
+	updated := configuration
+	updated.Imports.Mode = mode
+	return updated, nil
+}

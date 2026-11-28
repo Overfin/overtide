@@ -46,6 +46,9 @@
     "titles_per_day": 10,
     "destinations": []
   },
+  "imports": {
+    "mode": "off"
+  },
   "storage": {
     "device_thresholds": {}
   },

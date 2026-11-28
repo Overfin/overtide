@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/overfin/overtide/internal/adding"
+	"github.com/overfin/overtide/internal/blocked"
 	"github.com/overfin/overtide/internal/cleanup"
 	"github.com/overfin/overtide/internal/inventory"
 	"github.com/overfin/overtide/internal/model"
@@ -37,8 +38,10 @@ type Server struct {
 	// its session is still valid; tests shorten it.
 	sseHeartbeat time.Duration
 	loginLimiter *loginLimiter
-	// adder is adding, given by SetAdding.
-	adder *adding.Service
+	// adder is adding, given by SetAdding; settler, the blocked imports,
+	// given by SetImports.
+	adder   *adding.Service
+	settler *blocked.Service
 	// problemsCache is the failed removals as last read (see problems).
 	problemsMu    sync.Mutex
 	problemsCache []problemJSON
@@ -115,6 +118,10 @@ func (server *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/history/{id}/dismiss", server.historyDismiss)
 	mux.HandleFunc("GET /api/adding", server.addingReady(server.addingPage))
 	mux.HandleFunc("POST /api/adding/run", server.addingReady(server.addingRun))
+	mux.HandleFunc("GET /api/imports", server.importsReady(server.importsList))
+	mux.HandleFunc("GET /api/imports/{service}/{download}", server.importsReady(server.importOptions))
+	mux.HandleFunc("POST /api/imports/{service}/{download}", server.importsReady(server.importChoose))
+	mux.HandleFunc("PUT /api/settings/imports", server.importsReady(server.importsModeSave))
 	mux.HandleFunc("POST /api/adding/skip", server.addingReady(server.addingSkip))
 	mux.HandleFunc("POST /api/adding/unskip", server.addingReady(server.addingSkip))
 	mux.HandleFunc("GET /api/statistics", server.statistics)

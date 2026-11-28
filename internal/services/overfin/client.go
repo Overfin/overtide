@@ -604,3 +604,16 @@ func (client *Client) Departures(titles []Departure) ([]Departure, error) {
 	}
 	return out.Titles, nil
 }
+
+// EpisodeOrders asks Overfin what TMDB says of a series' episodes. nil
+// without an error when Overfin isn't connected.
+func (client *Client) EpisodeOrders(tmdbID int) (*EpisodeOrders, error) {
+	if client.base == "" || client.key == "" {
+		return nil, nil
+	}
+	var answer EpisodeOrders
+	if err := client.get("/apps/v1/episode-orders", url.Values{"tmdbId": {strconv.Itoa(tmdbID)}}, &answer); err != nil {
+		return nil, err
+	}
+	return &answer, nil
+}

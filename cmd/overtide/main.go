@@ -13,6 +13,7 @@ import (
 
 	"github.com/overfin/overtide/internal/adding"
 	"github.com/overfin/overtide/internal/applog"
+	"github.com/overfin/overtide/internal/blocked"
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/httpui"
 	"github.com/overfin/overtide/internal/inventory"
@@ -110,6 +111,13 @@ func main() {
 	// files: a removal never waits for it.
 	adder := adding.New(inv)
 	adder.Room = adding.DiskRoom(inv.Room)
+	// Blocked imports: every 5 minutes, what Radarr and Sonarr blocked in
+	// their queues is settled when it can be. Importing holds the files
+	// (LockFiles) for that call only.
+	settler := blocked.New(inv)
+	if err := taskManager.Register(tasks.Definition{ID: "imports", Name: "Blocked imports", Description: "Settle the downloads Radarr and Sonarr blocked: import the files that settle, leave the rest for you.", Interval: blocked.RunEvery, Runner: settler.Run, Resources: []tasks.ResourceClaim{{Resource: "imports", Mode: tasks.ClaimExclusive}}, Priority: tasks.PriorityPeriodic}); err != nil {
+		log.Fatalf("[scheduler] imports registration: %v", err)
+	}
 	if err := taskManager.Register(tasks.Definition{ID: "adding", Name: "Adding", Description: "Watch what Overtide added, tell Overfin what became of the wishes, and add the next titles.", Interval: adding.RunEvery, Runner: adder.Run, Resources: []tasks.ResourceClaim{{Resource: "adding", Mode: tasks.ClaimExclusive}}, Priority: tasks.PriorityPeriodic}); err != nil {
 		log.Fatalf("[scheduler] adding registration: %v", err)
 	}
@@ -122,6 +130,7 @@ func main() {
 		log.Fatalf("[http] initialize UI: %v", err)
 	}
 	ui.SetAdding(adder)
+	ui.SetImports(settler)
 	ui.Start(ctx)
 	go taskManager.Start(ctx)
 	go sampleDisks(ctx, inv, db)
