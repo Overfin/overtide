@@ -104,14 +104,6 @@ func (server *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", server.login)
 	mux.HandleFunc("POST /api/logout", server.logout)
 
-	mux.HandleFunc("GET /api/media", server.apiMedia)
-	mux.HandleFunc("GET /api/dashboard", server.apiDashboard)
-	mux.HandleFunc("GET /api/torrents", server.apiTorrents)
-	mux.HandleFunc("GET /api/unmanaged", server.apiUnmanaged)
-	mux.HandleFunc("GET /api/files", server.apiFiles)
-	mux.HandleFunc("POST /api/refresh", server.refresh)
-	mux.HandleFunc("GET /api/plan", server.plan)
-
 	// Each area's pages ask their own part of the API (routes_*.go).
 	server.homeRoutes(mux)
 	server.storageRoutes(mux)
@@ -304,12 +296,6 @@ func Run(ctx context.Context, addr string, h http.Handler) error {
 	return fmt.Errorf("http: %w", e)
 }
 
-func max64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
-}
 func humanDuration(sec int64) string {
 	if sec < 0 || sec >= 8640000 {
 		return "—"

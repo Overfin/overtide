@@ -147,7 +147,7 @@ func TestSessionSaysSetupFirst(t *testing.T) {
 	if page := getPath(t, handler, "/", nil); page.Code != http.StatusOK || !strings.Contains(strings.ToLower(page.Body.String()), "<!doctype html>") {
 		t.Fatalf("page status=%d", page.Code)
 	}
-	for _, path := range []string{"/api/dashboard", "/ui/status"} {
+	for _, path := range []string{"/api/home", "/ui/status"} {
 		if response := getPath(t, handler, path, nil); response.Code != http.StatusUnauthorized {
 			t.Fatalf("%s before setup: %d", path, response.Code)
 		}
@@ -199,7 +199,7 @@ func TestResetEndsFormerSessions(t *testing.T) {
 	if err := database.CreateSession(former.Value, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if response := getPath(t, handler, "/api/dashboard", former); response.Code != http.StatusUnauthorized {
+	if response := getPath(t, handler, "/api/home", former); response.Code != http.StatusUnauthorized {
 		t.Fatalf("before setup: %d", response.Code)
 	}
 	setUp(t, handler)
@@ -211,7 +211,7 @@ func TestResetEndsFormerSessions(t *testing.T) {
 func TestAuthGateRequiresSessionOnceAccountExists(t *testing.T) {
 	handler, _ := newAuthTestServer(t)
 	setUp(t, handler)
-	if response := getPath(t, handler, "/api/dashboard", nil); response.Code != http.StatusUnauthorized {
+	if response := getPath(t, handler, "/api/home", nil); response.Code != http.StatusUnauthorized {
 		t.Fatalf("signed out: status=%d", response.Code)
 	}
 	loginResponse := login(t, handler, "admin", "correct-horse-battery")
@@ -219,7 +219,7 @@ func TestAuthGateRequiresSessionOnceAccountExists(t *testing.T) {
 	if loginResponse.Code != http.StatusOK || cookie == nil {
 		t.Fatalf("login status=%d body=%q", loginResponse.Code, loginResponse.Body.String())
 	}
-	if authenticated := getPath(t, handler, "/api/dashboard", cookie); authenticated.Code != http.StatusOK {
+	if authenticated := getPath(t, handler, "/api/home", cookie); authenticated.Code != http.StatusOK {
 		t.Fatalf("authenticated status=%d", authenticated.Code)
 	}
 }
@@ -258,7 +258,7 @@ func TestLogoutEndsTheSession(t *testing.T) {
 	if valid, _ := database.SessionValid(cookie.Value); valid {
 		t.Fatal("session must be deleted after logout")
 	}
-	if afterLogout := getPath(t, handler, "/api/dashboard", cookie); afterLogout.Code != http.StatusUnauthorized {
+	if afterLogout := getPath(t, handler, "/api/home", cookie); afterLogout.Code != http.StatusUnauthorized {
 		t.Fatalf("post-logout status=%d", afterLogout.Code)
 	}
 }
@@ -312,7 +312,7 @@ func TestAuthGateFailsClosedWithoutAStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/session", "/api/dashboard", "/ui/status"} {
+	for _, path := range []string{"/api/session", "/api/home", "/ui/status"} {
 		if response := getPath(t, server.Handler(), path, nil); response.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s: status=%d", path, response.Code)
 		}
@@ -340,7 +340,7 @@ func TestPanelFiles(t *testing.T) {
 func TestEveryWriteMustBeJSONWithoutOrigin(t *testing.T) {
 	handler, _ := newAuthTestServer(t)
 	session := setUp(t, handler)
-	for _, path := range []string{"/api/torrents-missing", "/api/refresh", "/api/logout", "/api/removal/execute", "/api/storage/plan/clean", "/api/storage/keep", "/api/tasks/run", "/api/services"} {
+	for _, path := range []string{"/api/torrents-missing", "/api/logout", "/api/removal/execute", "/api/storage/plan/clean", "/api/storage/keep", "/api/tasks/run", "/api/services"} {
 		for _, kind := range []string{"text/plain", "application/x-www-form-urlencoded", ""} {
 			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("x=1"))
 			if kind != "" {
@@ -354,7 +354,7 @@ func TestEveryWriteMustBeJSONWithoutOrigin(t *testing.T) {
 			}
 		}
 	}
-	if response := getPath(t, handler, "/api/dashboard", session); response.Code != http.StatusOK {
+	if response := getPath(t, handler, "/api/home", session); response.Code != http.StatusOK {
 		t.Fatalf("the session ended: %d", response.Code)
 	}
 }
