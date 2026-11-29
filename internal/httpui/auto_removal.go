@@ -532,13 +532,9 @@ func (server *Server) queueCleanup(group []cleanup.Action, cfg config.Config, ca
 	}
 	var before []int64
 	for _, removal := range removals {
-		value := 0.0
-		if removal.row.Kind != cleanup.StandaloneTorrent {
-			value = removal.row.Value
-		}
 		command := scheduledRemovalCommand{Form: cloneForm(removal.form), DryRun: removal.descriptor.DryRun, Cleanup: true, Automatic: cause == automaticCause,
 			After: append([]int64(nil), before...), PlannedBytes: removal.row.ReclaimableBytes}
-		id, err := server.queueRemoval(database, command, removal.descriptor, cause, value)
+		id, err := server.queueRemoval(database, command, removal.descriptor, cause)
 		if err != nil {
 			return err
 		}
@@ -548,14 +544,13 @@ func (server *Server) queueCleanup(group []cleanup.Action, cfg config.Config, ca
 }
 
 // queueRemoval records an admitted removal in history, then schedules it.
-// value is the removed title's, for the removal line (store.RemovalLine).
 // It answers the removal's history id.
-func (server *Server) queueRemoval(database *store.Store, command scheduledRemovalCommand, descriptor removalAdmission, cause string, value float64) (int64, error) {
+func (server *Server) queueRemoval(database *store.Store, command scheduledRemovalCommand, descriptor removalAdmission, cause string) (int64, error) {
 	queuedPayload, err := json.Marshal(queuedRemovalPayload{Command: command})
 	if err != nil {
 		return 0, err
 	}
-	historyID, err := database.SaveHistoryEvent(store.HistoryEvent{EventType: "removal", Status: "queued", DryRun: descriptor.DryRun, RequestedKind: string(descriptor.Kind), RequestedKey: descriptor.Key, RequestedLabel: descriptor.Label, ServiceName: descriptor.ServiceName, Payload: queuedPayload, PlanValue: value})
+	historyID, err := database.SaveHistoryEvent(store.HistoryEvent{EventType: "removal", Status: "queued", DryRun: descriptor.DryRun, RequestedKind: string(descriptor.Kind), RequestedKey: descriptor.Key, RequestedLabel: descriptor.Label, ServiceName: descriptor.ServiceName, Payload: queuedPayload})
 	if err != nil {
 		return 0, fmt.Errorf("record operation before scheduling: %w", err)
 	}

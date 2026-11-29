@@ -116,55 +116,57 @@ func Open(path string) (*Store, error) {
 		{"arr_imports", "service_id", "TEXT NOT NULL DEFAULT ''"},
 		{"media_files", "added_at", "TEXT NOT NULL DEFAULT ''"},
 		{"history_events", "dismissed_at", "TEXT NOT NULL DEFAULT ''"},
-		{"history_events", "plan_value", "REAL NOT NULL DEFAULT 0"},
 	} {
 		if err := s.ensureColumn(migration.table, migration.column, migration.definition); err != nil {
 			s.Close()
 			return nil, err
 		}
 	}
-	// Removals' values from before Overfin valued series whole (a season
-	// on its own) are on another scale: the upgrade line forgets them,
-	// once.
-	if done, err := s.Meta("history.series-values"); err != nil || done == "" {
-		if err := s.exec(`UPDATE history_events SET plan_value=0`); err != nil {
-			s.Close()
-			return nil, err
-		}
-		if err := s.SetMeta("history.series-values", "1"); err != nil {
-			s.Close()
-			return nil, err
-		}
+	// Titles' values that cleanup plans removed, for the upgrade line
+	// (gone): Overtide keeps nothing of Overfin's valuation in history.
+	if err := s.dropColumn("history_events", "plan_value"); err != nil {
+		s.Close()
+		return nil, err
 	}
 	return s, nil
 }
 
 func (s *Store) ensureColumn(table, column, definition string) error {
-	rows, err := s.q.Query(`PRAGMA table_info(` + table + `)`)
-	if err != nil {
+	found, err := s.hasColumn(table, column)
+	if err != nil || found {
 		return err
 	}
+	return s.exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
+}
+
+// dropColumn removes a column nothing reads any more, when it is there.
+func (s *Store) dropColumn(table, column string) error {
+	found, err := s.hasColumn(table, column)
+	if err != nil || !found {
+		return err
+	}
+	return s.exec(`ALTER TABLE ` + table + ` DROP COLUMN ` + column)
+}
+
+func (s *Store) hasColumn(table, column string) (bool, error) {
+	rows, err := s.q.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
 	found := false
 	for rows.Next() {
 		var cid, notNull, pk int
 		var name, kind string
 		var dflt sql.NullString
 		if err := rows.Scan(&cid, &name, &kind, &notNull, &dflt, &pk); err != nil {
-			rows.Close()
-			return err
+			return false, err
 		}
 		if name == column {
 			found = true
 		}
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	if found {
-		return nil
-	}
-	return s.exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition)
+	return found, rows.Err()
 }
 
 func (s *Store) Close() error {
