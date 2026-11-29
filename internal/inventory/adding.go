@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/services/arr"
@@ -18,23 +17,8 @@ func buildProwlarrClient(configuration config.Config) *prowlarr.Client {
 	return nil
 }
 
-// checkProwlarr records whether the Prowlarr answers, for the Services
-// page. Only adding's pace depends on it, so it never stops an inventory.
-func (service *Service) checkProwlarr(ctx context.Context) {
-	svc, ok := service.Config().FirstService("prowlarr")
-	client := service.ProwlarrClient()
-	if !ok || client == nil {
-		return
-	}
-	// Bounded: a Prowlarr that hangs mustn't hold the inventory up.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	err := client.WithContext(ctx).Validate()
-	service.setStatus(svc.Name, true, err == nil, err)
-}
-
-// ProwlarrClient is the client of Prowlarr, for adding's pace; nil without
-// Prowlarr.
+// ProwlarrClient is the client of Prowlarr, for its health on the
+// Services page; nil without Prowlarr. Nothing else depends on it.
 func (service *Service) ProwlarrClient() *prowlarr.Client {
 	service.mu.RLock()
 	defer service.mu.RUnlock()

@@ -137,35 +137,31 @@ func TestApplyMediaBundleEstimatesIgnoresNonHardlinkedCurrentTorrent(t *testing.
 	}
 }
 
-// A Prowlarr's status is checked at each inventory, and its being down
-// stops nothing.
-func TestCheckProwlarrStatus(t *testing.T) {
+// A Prowlarr's state is asked with the other services' (CheckHealth), and
+// its being down stops nothing.
+func TestProwlarrHealth(t *testing.T) {
 	up := true
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !up {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.Write([]byte(`{}`))
+		if r.URL.Path == "/api/v1/health" {
+			w.Write([]byte(`[]`))
+			return
+		}
+		w.Write([]byte(`{"version":"1.2.3"}`))
 	}))
 	defer srv.Close()
 	cfg := config.Config{Services: []config.Service{{ID: "p", Type: "prowlarr", Name: "Trackers", URL: srv.URL, APIKey: "k"}}}
 	service := New(cfg, nil)
-	statusOf := func() ServiceStatus {
-		for _, st := range service.StatusSnapshot() {
-			if st.ID == "p" {
-				return st
-			}
-		}
-		return ServiceStatus{}
-	}
-	service.checkProwlarr(context.Background())
-	if st := statusOf(); !st.OK {
-		t.Fatalf("up: %+v", st)
+	service.CheckHealth(context.Background())
+	if h := service.Health()["p"]; h.State != StateRunning || h.Version != "1.2.3" {
+		t.Fatalf("up: %+v", h)
 	}
 	up = false
-	service.checkProwlarr(context.Background())
-	if st := statusOf(); st.OK || st.Message == "" {
-		t.Fatalf("down: %+v", st)
+	service.CheckHealth(context.Background())
+	if h := service.Health()["p"]; h.State != StateDown || len(h.Problems) == 0 {
+		t.Fatalf("down: %+v", h)
 	}
 }

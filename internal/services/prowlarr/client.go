@@ -21,23 +21,6 @@ func (client *Client) WithContext(ctx context.Context) *Client {
 	return &Client{client.api.WithContext(ctx)}
 }
 
-// Indexer is one of Prowlarr's indexers and its limits (0: none).
-type Indexer struct {
-	ID         int
-	Name       string
-	QueryLimit int
-	GrabLimit  int
-	// LimitsUnit is how long the limits count over: an hour or a day.
-	LimitsUnit time.Duration
-}
-
-// Usage is what Prowlarr counts against a tracker's query limit since a
-// moment: its searches and RSS polls, whoever asked; and its failures.
-type Usage struct {
-	Queries int
-	Failed  int
-}
-
 // Validate checks the address and the key.
 func (client *Client) Validate() error {
 	var status map[string]any
