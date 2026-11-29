@@ -73,7 +73,9 @@ func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRu
 			case have >= wanted && !title.Downloading:
 				title.State, title.DoneAt = Complete, now
 			case (!title.Downloading && idle >= Stalled) || idle >= StalledQueued:
-				if firstDone || !title.Ours || state.kept[series.ID] {
+				// A wished series is never removed for stalling (user,
+				// 2026-11-29): someone asked for it, so what arrived stays.
+				if firstDone || !title.Ours || state.kept[series.ID] || title.Wish {
 					title.State, title.DoneAt, title.Why = Kept, now, "Stopped progressing; what it has stays"
 					continue
 				}

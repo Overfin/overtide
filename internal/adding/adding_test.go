@@ -2,6 +2,7 @@ package adding
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/overfin/overtide/internal/config"
+	"github.com/overfin/overtide/internal/services/overfin"
 )
 
 // A suggested film goes to Radarr monitored, tagged, with Radarr's search
@@ -211,6 +213,39 @@ func TestStalledButKept(t *testing.T) {
 	}
 	if calls := s.fake.took(); slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(id)) {
 		t.Fatalf("removed: %v", calls)
+	}
+}
+
+// A wished series that stops progressing is never removed (user,
+// 2026-11-29): kept as it is, and told to Overfin as not found with a next
+// try WishRetry later, so the wish isn't handed back at once.
+func TestStalledWishKept(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.wishes = show(10, 100, "Wished", 1)
+	s.run()
+	id := s.titles()["Wished"].ArrID
+	if id == 0 || !s.titles()["Wished"].Ours {
+		t.Fatalf("not added: %+v", s.titles())
+	}
+	s.fake.setSeason(id, 1, 3, 10)
+	s.later(RunEvery)
+	s.run()
+	s.later(Stalled + time.Hour)
+	s.fake.took()
+	s.run()
+	title := s.titles()["Wished"]
+	if title.State != Kept {
+		t.Fatalf("stalled wish: %+v", title)
+	}
+	if calls := s.fake.took(); slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(id)) {
+		t.Fatalf("a wished series removed: %v", calls)
+	}
+	s.later(RunEvery)
+	s.run()
+	last := s.fake.told[len(s.fake.told)-1]
+	next, err := time.Parse(time.RFC3339, fmt.Sprint(last["nextTry"]))
+	if last["state"] != overfin.WishNotFound || err != nil || !next.Equal(title.DoneAt.Add(WishRetry).UTC().Truncate(time.Second)) {
+		t.Fatalf("told: %v (stopped %v)", last, title.DoneAt)
 	}
 }
 

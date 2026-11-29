@@ -12,6 +12,24 @@ import (
 	"github.com/overfin/overtide/internal/services/overfin"
 )
 
+// WishRetry is how long after a wish stopped (not found, or kept as it
+// is) Overfin waits before handing it again: told as its next try, so it
+// isn't handed back at once.
+const WishRetry = 30 * 24 * time.Hour
+
+// nextTry is when Overfin may hand a wish that stopped again; zero for one
+// that hasn't stopped.
+func nextTry(title Title, now time.Time) time.Time {
+	if title.State != NotFound && title.State != Kept && title.State != Removed {
+		return time.Time{}
+	}
+	from := title.DoneAt
+	if from.IsZero() {
+		from = now
+	}
+	return from.Add(WishRetry)
+}
+
 // wishState is what to tell Overfin of a wish: downloading, not out yet
 // (with its release day), not found, or waiting (searched for); "" once
 // it's complete (Overfin sees it arrive itself) or gone.
@@ -55,7 +73,7 @@ func (service *Service) reportWishes(ctx context.Context, cfg config.Config, tit
 		}
 		wished, failed := false, false
 		tell := func(season *int) {
-			switch err := client.WishStatus(title.WishTMDB, season, state, time.Time{}, release); {
+			switch err := client.WishStatus(title.WishTMDB, season, state, nextTry(*title, time.Now()), release); {
 			case errors.Is(err, overfin.ErrNotWished):
 			case err != nil:
 				log.Printf("[adding] telling Overfin about wish %q: %v", title.Name, err)
