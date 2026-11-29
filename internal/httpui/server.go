@@ -48,8 +48,9 @@ type Server struct {
 	problemsAt    time.Time
 	// holds are the titles Overfin holds for a last watch (departures.go).
 	holds departureHolds
-	// setupCode is asked at first setup when the panel is opened by a
-	// name (see setupNeedsCode); it's printed in the log.
+	// setupCode is asked at first setup unless the panel is opened on
+	// this machine by an address (see setupNeedsCode); it's printed in
+	// the log.
 	setupMu   sync.Mutex
 	setupCode string
 }

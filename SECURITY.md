@@ -31,11 +31,18 @@ Words used below:
 
    Every other `/api/` and `/ui/` route needs a valid session. Without a
    database, none of them answers.
-3. Until the admin account exists, whoever reaches Overtide first creates
-   it. Opened by a name rather than an IP address or `localhost`, setup also
-   needs a one-time code that Overtide writes in its log at startup, so a
-   hostile page pointing a name of its own at Overtide (DNS rebinding) can't
-   make the account; its wrong tries are limited like passwords (rule 6).
+3. Until the admin account exists, setup creates it with a one-time code
+   that Overtide writes in its log at startup; its wrong tries are limited
+   like passwords (rule 6). Whoever reaches Overtide without reading the
+   log can't make the account.
+   - Exception: no code is asked when the connection itself comes from
+     loopback (its own address, never a header) and the panel is opened by
+     an IP address or `localhost`. Opened by a name, a hostile page could
+     point a name of its own at Overtide (DNS rebinding), so the code is
+     asked; through a reverse proxy (one in `server.trusted_proxies`, or
+     sending `X-Forwarded-For`, `Forwarded` or `X-Real-IP`), it's asked
+     too. A proxy on the same machine that sends none of these and rewrites
+     `Host` to an address looks like a local browser.
    Once it exists, setup is refused: there is no second account and no
    reset from the web. Erasing `auth` from `config.json` and restarting puts
    Overtide back in first-run setup, and ends every session of the former
