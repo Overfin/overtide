@@ -493,3 +493,159 @@ func TestNextByKind(t *testing.T) {
 		t.Fatalf("next: %v", kinds)
 	}
 }
+
+// A wish for a title Overtide already follows joins it: a suggested series
+// in progress becomes a wish, told to Overfin, and leaves the series'
+// places; a wish for another season of a series wished before has that
+// season monitored and searched for, and told.
+func TestWishJoinsWhatsFollowed(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = show(10, 100, "Dark", 1)
+	s.fake.series[6] = map[string]any{"id": 6, "tvdbId": 200, "seasons": []any{season(1, 0, 10, false), season(2, 0, 10, false)}}
+	s.fake.wishes = show(20, 200, "Lost", 1)
+	s.run()
+	if title := s.titles()["Dark"]; title.Wish || title.State != InProgress {
+		t.Fatalf("suggested: %+v", title)
+	}
+	s.fake.wishes = slices.Concat(show(10, 100, "Dark", 1), show(20, 200, "Lost", 1, 2))
+	s.fake.took()
+	s.later(RunEvery)
+	s.run()
+	titles := s.titles()
+	if dark := titles["Dark"]; !dark.Wish || dark.WishTMDB != 10 || !slices.Equal(dark.WishSeasons, []int{1}) {
+		t.Fatalf("Dark not a wish: %+v", dark)
+	}
+	if lost := titles["Lost"]; !slices.Equal(lost.Seasons, []int{1, 2}) || !slices.Equal(lost.WishSeasons, []int{1, 2}) {
+		t.Fatalf("Lost's season 2 not joined: %+v", lost)
+	}
+	calls := slices.DeleteFunc(s.fake.took(), func(call string) bool { return strings.HasPrefix(call, "overfin ") })
+	if !slices.Equal(calls, []string{"sonarr PUT /api/v3/series/6", "sonarr POST /api/v3/command"}) {
+		t.Fatalf("calls: %v", calls)
+	}
+	if view, _ := s.service.View(); view.SeriesInProgress != 0 {
+		t.Fatalf("a wished series holds a place: %d", view.SeriesInProgress)
+	}
+	s.fake.told = nil
+	s.later(RunEvery)
+	s.run()
+	told := map[string]bool{}
+	for _, row := range s.fake.told {
+		told[fmt.Sprintf("%v %v %v", row["tmdbId"], row["season"], row["state"])] = true
+	}
+	if !told["10 1 waiting"] || !told["20 2 waiting"] {
+		t.Fatalf("told: %v", s.fake.told)
+	}
+}
+
+// A title whose Radarr or Sonarr is no longer in the settings (removed, or
+// replaced by another) is gone, and frees its series' place.
+func TestServiceRemoved(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = slices.Concat(show(10, 100, "A", 1), show(11, 110, "B", 1), show(12, 120, "C", 1))
+	s.run()
+	if titles := s.titles(); titles["A"].State != InProgress || titles["B"].State != InProgress {
+		t.Fatalf("titles: %+v", titles)
+	}
+	// Sonarr s replaced by s2, at the same address.
+	s.reconfigure(func(c *config.Config) {
+		for i := range c.Services {
+			if c.Services[i].ID == "s" {
+				c.Services[i].ID = "s2"
+			}
+		}
+		for i := range c.Adding.Destinations {
+			if c.Adding.Destinations[i].ServiceID == "s" {
+				c.Adding.Destinations[i].ServiceID = "s2"
+			}
+		}
+	})
+	s.later(RunEvery)
+	s.run()
+	titles := s.titles()
+	if titles["A"].State != Gone || titles["A"].Why == "" || titles["B"].State != Gone {
+		t.Fatalf("still followed: %+v", titles)
+	}
+	if c := titles["C"]; c.State != InProgress || c.ServiceID != "s2" {
+		t.Fatalf("C not added in the places freed: %+v", c)
+	}
+}
+
+// An add Radarr or Sonarr made but answered with an error: found there with
+// Overtide's tag, it's kept as added, and not added again.
+func TestAddAnsweredWithAnError(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.addFails = true
+	s.fake.suggestions = append([]map[string]any{film(1, "Heat")}, show(10, 100, "Dark", 1)...)
+	s.run()
+	titles := s.titles()
+	if heat := titles["Heat"]; heat.State != InProgress || !heat.Ours || heat.ArrID != 101 {
+		t.Fatalf("Heat: %+v", heat)
+	}
+	if dark := titles["Dark"]; dark.State != InProgress || !dark.Ours || dark.ArrID != 102 {
+		t.Fatalf("Dark: %+v", dark)
+	}
+	if view, _ := s.service.View(); view.SeriesInProgress != 1 {
+		t.Fatalf("series in progress: %d", view.SeriesInProgress)
+	}
+	s.fake.took()
+	s.later(RunEvery)
+	s.run()
+	if calls := s.fake.took(); len(calls) != 0 {
+		t.Fatalf("a second run asked %v", calls)
+	}
+}
+
+// A wish whose title was deleted in Radarr is told to Overfin as not
+// found, with a next try WishRetry on; handed again, it's added again.
+func TestGoneWishTold(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.wishes = []map[string]any{film(1, "Heat")}
+	s.run()
+	id := s.titles()["Heat"].ArrID
+	s.later(RunEvery)
+	s.run()
+	// Deleted in Radarr; Overfin holds the wish once told.
+	delete(s.fake.films, id)
+	s.fake.wishes = nil
+	s.fake.told = nil
+	s.later(RunEvery)
+	s.run()
+	title := s.titles()["Heat"]
+	if title.State != Gone || len(s.fake.told) != 1 {
+		t.Fatalf("gone: %+v, told %v", title, s.fake.told)
+	}
+	next, err := time.Parse(time.RFC3339, fmt.Sprint(s.fake.told[0]["nextTry"]))
+	if s.fake.told[0]["state"] != overfin.WishNotFound || err != nil || !next.Equal(title.DoneAt.Add(WishRetry).UTC().Truncate(time.Second)) {
+		t.Fatalf("told: %v", s.fake.told)
+	}
+	s.fake.wishes = []map[string]any{film(1, "Heat")}
+	s.fake.took()
+	s.later(WishRetry)
+	s.run()
+	if calls := s.fake.took(); !slices.Contains(calls, "radarr POST /api/v3/movie") || s.titles()["Heat"].State != InProgress {
+		t.Fatalf("not added again: %v, %+v", calls, s.titles()["Heat"])
+	}
+}
+
+// A suggested series added before it airs holds its place: no third one
+// starts while it waits for its first episode.
+func TestNotOutSeriesHoldsAPlace(t *testing.T) {
+	s := newSetup(t, config.AddingOn)
+	s.fake.suggestions = slices.Concat(show(10, 100, "Soon", 1), show(11, 110, "B", 1), show(12, 120, "C", 1))
+	s.run()
+	soon := s.titles()["Soon"].ArrID
+	s.fake.setSeason(soon, 1, 0, 0)
+	s.fake.setSeason(soon, 2, 0, 0)
+	s.later(RunEvery)
+	s.run()
+	titles := s.titles()
+	if titles["Soon"].State != NotOut {
+		t.Fatalf("Soon: %+v", titles["Soon"])
+	}
+	if _, ok := titles["C"]; ok {
+		t.Fatal("a third series started while one waits for its first episode")
+	}
+	if view, _ := s.service.View(); view.SeriesInProgress != SeriesAtOnce {
+		t.Fatalf("series in progress: %d", view.SeriesInProgress)
+	}
+}

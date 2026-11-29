@@ -76,6 +76,7 @@ type Movie struct {
 	HasFile     bool       `json:"hasFile"`
 	IsAvailable bool       `json:"isAvailable"`
 	Monitored   bool       `json:"monitored"`
+	Tags        []int      `json:"tags"`
 	Digital     *time.Time `json:"digitalRelease"`
 	Physical    *time.Time `json:"physicalRelease"`
 }
@@ -96,6 +97,21 @@ func (movie Movie) Release() time.Time {
 func (client *Client) Movies() ([]Movie, error) {
 	var movies []Movie
 	return movies, client.Get("/api/v3/movie", &movies)
+}
+
+// MovieByTMDB is the film with that TMDB ID in Radarr, false when Radarr
+// has none.
+func (client *Client) MovieByTMDB(tmdbID int) (Movie, bool, error) {
+	var movies []Movie
+	if err := client.Get(fmt.Sprintf("/api/v3/movie?tmdbId=%d", tmdbID), &movies); err != nil {
+		return Movie{}, false, err
+	}
+	for _, movie := range movies {
+		if movie.TMDBID == tmdbID {
+			return movie, true, nil
+		}
+	}
+	return Movie{}, false, nil
 }
 
 // QueueItem is a download in Radarr's queue.

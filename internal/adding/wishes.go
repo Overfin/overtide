@@ -12,15 +12,15 @@ import (
 	"github.com/overfin/overtide/internal/services/overfin"
 )
 
-// WishRetry is how long after a wish stopped (not found, or kept as it
-// is) Overfin waits before handing it again: told as its next try, so it
-// isn't handed back at once.
+// WishRetry is how long after a wish stopped (not found, kept as it is,
+// or gone from Radarr or Sonarr) Overfin waits before handing it again:
+// told as its next try, so it isn't handed back at once.
 const WishRetry = 30 * 24 * time.Hour
 
 // nextTry is when Overfin may hand a wish that stopped again; zero for one
 // that hasn't stopped.
 func nextTry(title Title, now time.Time) time.Time {
-	if title.State != NotFound && title.State != Kept && title.State != Removed {
+	if title.State != NotFound && title.State != Kept && title.State != Removed && title.State != Gone {
 		return time.Time{}
 	}
 	from := title.DoneAt
@@ -31,8 +31,10 @@ func nextTry(title Title, now time.Time) time.Time {
 }
 
 // wishState is what to tell Overfin of a wish: downloading, not out yet
-// (with its release day), not found, or waiting (searched for); "" once
-// it's complete (Overfin sees it arrive itself) or gone.
+// (with its release day), not found (also once it stopped, or is gone from
+// Radarr or Sonarr: Overfin would otherwise keep its last state, say
+// downloading, for good), or waiting (searched for); "" once it's complete
+// (Overfin sees it arrive itself).
 func wishState(title Title) (state, release string) {
 	switch title.State {
 	case InProgress:
@@ -45,7 +47,7 @@ func wishState(title Title) (state, release string) {
 			release = title.ReleaseAt.UTC().Format(time.DateOnly)
 		}
 		return overfin.WishUnreleased, release
-	case NotFound, Kept, Removed:
+	case NotFound, Kept, Removed, Gone:
 		return overfin.WishNotFound, ""
 	}
 	return "", ""

@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"time"
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
 	"github.com/overfin/overtide/internal/services/arr"
 	"github.com/overfin/overtide/internal/services/overfin"
+	"github.com/overfin/overtide/internal/services/sonarr"
 )
 
 const (
@@ -165,8 +167,10 @@ func (service *Service) recordLeft(ctx context.Context, cfg config.Config) {
 // root folder, its folder's share and, for a series, a free place among
 // SeriesAtOnce.
 // A wish for a title Radarr or Sonarr already has, without its files, has
-// it monitored and searched for; a suggestion already there is skipped. In
-// dry run nothing is added: the page says what would be.
+// it monitored and searched for; a suggestion already there is skipped. A
+// wish for a title Overtide already follows joins it (joinWish). A series
+// takes its place among SeriesAtOnce from when it's added, aired or not.
+// In dry run nothing is added: the page says what would be.
 func (service *Service) add(ctx context.Context, cfg config.Config, titles []Title, a arrs, dryRun bool) ([]Title, []NextRow, error) {
 	if cfg.Overfin.URL == "" {
 		return titles, nil, nil
@@ -177,7 +181,7 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 	seriesInProgress := 0
 	for i, title := range titles {
 		known[title.id()] = i
-		if title.Kind == model.Series && title.State == InProgress && !title.Wish {
+		if title.takesSeriesPlace() {
 			seriesInProgress++
 		}
 	}
@@ -218,7 +222,22 @@ func (service *Service) add(ctx context.Context, cfg config.Config, titles []Tit
 			continue
 		}
 		if i, ok := known[id]; ok && (titles[i].State.active() || titles[i].State == Complete || titles[i].State == Kept || !c.Wish) {
-			continue // already added, or done with and only suggested
+			// Already added, or done with and only suggested. A wish for it
+			// joins it.
+			if c.Wish {
+				changed, why := service.joinWish(ctx, a, &titles[i], c, dryRun, func() string {
+					return service.holding(cfg, a, to, c, perRoot, seriesInProgress, dryRun)
+				})
+				if why != "" {
+					show(NextRow{ID: id, Name: c.Name, Kind: c.Kind, Wish: true, Holding: why})
+				}
+				if changed {
+					if err := service.save(titles); err != nil {
+						log.Printf("[adding] keeping %q: %v", c.Name, err)
+					}
+				}
+			}
+			continue
 		}
 		if !c.Wish && (now.Sub(history[id]) < Cooldown || now.Before(avoid[id])) {
 			continue
@@ -309,6 +328,75 @@ func (service *Service) present(a arrs, to where, c candidate) (have, there bool
 	return wanted > 0 && got >= wanted, true
 }
 
+// joinWish makes a wish of a title Overtide already follows (a suggestion
+// added, a series done, a wish for its other seasons): from then on it's
+// a wish, told to Overfin again, and the wished seasons Sonarr doesn't
+// follow for it yet are monitored and searched for, the title in progress
+// again. It reports whether the title changed, and why those seasons wait
+// ("" when nothing does). In dry run nothing changes.
+func (service *Service) joinWish(ctx context.Context, a arrs, title *Title, c candidate, dryRun bool, holding func() string) (changed bool, why string) {
+	var missing []int
+	if state, ok := a.sonarrs[title.ServiceID]; ok && title.Kind == model.Series {
+		if series, there := state.byID[title.ArrID]; there {
+			for _, n := range c.Seasons {
+				if (len(title.Seasons) > 0 && !slices.Contains(title.Seasons, n)) || !seasonMonitored(series, n) {
+					missing = append(missing, n)
+				}
+			}
+		}
+		if len(missing) > 0 {
+			if dryRun {
+				return false, "Dry run: its wished seasons would be searched for now"
+			}
+			if why := holding(); why != "" {
+				return false, why
+			}
+			if err := state.client.WithContext(ctx).WantSeasons(title.ArrID, missing); err != nil {
+				log.Printf("[adding] wish %q: searching for seasons %v: %v", title.Name, missing, err)
+				return false, "Couldn't be searched for: " + err.Error()
+			}
+			log.Printf("[adding] wish %q: seasons %v searched for", title.Name, missing)
+			if len(title.Seasons) > 0 {
+				title.Seasons = union(title.Seasons, missing)
+			}
+			if !title.State.active() {
+				title.State, title.DoneAt, title.Why = InProgress, time.Time{}, ""
+			}
+			title.ProgressAt = service.now()
+			changed = true
+		}
+	}
+	if dryRun {
+		return false, ""
+	}
+	seasons := union(title.WishSeasons, c.Seasons)
+	if !title.Wish || title.WishTMDB != c.TMDB || !slices.Equal(seasons, title.WishSeasons) {
+		title.Wish, title.WishTMDB, title.WishSeasons = true, c.TMDB, seasons
+		changed = true
+	}
+	if changed {
+		title.Reported = "" // told again, each season
+	}
+	return changed, ""
+}
+
+// seasonMonitored reports whether Sonarr follows the series' season n.
+func seasonMonitored(series sonarr.Series, n int) bool {
+	for _, season := range series.Seasons {
+		if season.Number == n {
+			return season.Monitored
+		}
+	}
+	return false
+}
+
+// union is the numbers in a or b, sorted, each once.
+func union(a, b []int) []int {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // holding is why the candidate can't be added now, "" when it can.
 func (service *Service) holding(cfg config.Config, a arrs, to where, c candidate, perRoot map[string]int, seriesInProgress int, dryRun bool) string {
 	if _, ok := a.errs[to.serviceID]; ok {
@@ -368,6 +456,14 @@ func (service *Service) addOne(ctx context.Context, a arrs, to where, c candidat
 			title.Name = lookup.Title
 		}
 		title.ArrID, err = client.AddMovie(lookup, to.root, to.profile, tagID)
+		if err != nil {
+			// Radarr may have added it all the same (it answered too late,
+			// say): there with Overtide's tag, it's Overtide's.
+			if movie, ok, lookErr := client.MovieByTMDB(c.TMDB); lookErr == nil && ok && slices.Contains(movie.Tags, tagID) {
+				log.Printf("[adding] adding %q: %v; Radarr has it, tagged %s: kept as added", title.Name, err, tag)
+				title.ArrID, err = movie.ID, nil
+			}
+		}
 		return title, err
 	}
 	state := a.sonarrs[to.serviceID]
@@ -390,5 +486,11 @@ func (service *Service) addOne(ctx context.Context, a arrs, to where, c candidat
 		title.Name = lookup.Title
 	}
 	title.ArrID, err = client.AddSeries(lookup, to.root, to.profile, tagID)
+	if err != nil {
+		if series, ok, lookErr := client.SeriesByTVDB(c.TVDB); lookErr == nil && ok && slices.Contains(series.Tags, tagID) {
+			log.Printf("[adding] adding %q: %v; Sonarr has it, tagged %s: kept as added", title.Name, err, tag)
+			title.ArrID, err = series.ID, nil
+		}
+	}
 	return title, err
 }

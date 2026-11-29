@@ -8,8 +8,9 @@ import (
 	"github.com/overfin/overtide/internal/config"
 )
 
-// startedKey keeps when each suggested title was added over the last 24
-// hours, a list per count (countKey): the day's limit. Wishes don't count.
+// startedKey keeps when each title was added over the last 24 hours, a
+// list per count (countKey): the day's limit. Wishes count too, though the
+// limit never holds them back: suggestions get what wishes leave.
 const startedKey = "adding.started"
 
 // countKey is the key of the list a root folder's titles are counted in:

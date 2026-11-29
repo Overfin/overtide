@@ -43,7 +43,7 @@ func (service *Service) View() (View, error) {
 		switch title.State {
 		case InProgress, NotOut:
 			view.InProgress = append(view.InProgress, title)
-			if title.State == InProgress && title.Kind == "series" && !title.Wish {
+			if title.takesSeriesPlace() {
 				view.SeriesInProgress++
 			}
 		default:

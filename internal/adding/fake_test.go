@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ type fake struct {
 	wishes, suggestions []map[string]any
 	left                []map[string]any
 	told                []map[string]any
+	// addFails: an add is made, but answered with an error (too late, say).
+	addFails bool
 	// webhooks: Connect entries per app.
 	webhooks map[string][]map[string]any
 	// calls: every call but reads, "app METHOD path".
@@ -57,14 +60,32 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.calls = append(f.calls, app+" "+r.Method+" "+path)
 	}
 	write := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	// list is every item, or those with the ID the query asks (?tmdbId=,
+	// ?tvdbId=).
 	list := func(m map[int]map[string]any) []map[string]any {
 		out := []map[string]any{}
 		for id := 0; id <= f.nextID; id++ {
-			if item, ok := m[id]; ok {
+			item, ok := m[id]
+			if !ok {
+				continue
+			}
+			for _, field := range []string{"tmdbId", "tvdbId"} {
+				if q := r.URL.Query().Get(field); q != "" && strconv.Itoa(int(toFloat(item[field]))) != q {
+					ok = false
+				}
+			}
+			if ok {
 				out = append(out, item)
 			}
 		}
 		return out
+	}
+	added := func() {
+		if f.addFails {
+			http.Error(w, "too late", http.StatusGatewayTimeout)
+			return
+		}
+		write(map[string]any{"id": f.nextID})
 	}
 	queue := func(queued map[int]bool, field string) []map[string]any {
 		out := []map[string]any{}
@@ -107,7 +128,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.nextID++
 		body["id"] = f.nextID
 		f.films[f.nextID] = body
-		write(map[string]any{"id": f.nextID})
+		added()
 	case app == "radarr" && strings.HasPrefix(path, "/api/v3/movie/"):
 		id, _ := strconv.Atoi(strings.TrimPrefix(path, "/api/v3/movie/"))
 		if r.Method == http.MethodPut {
@@ -126,7 +147,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body["id"] = f.nextID
 		body["seasons"] = []any{season(1, 0, 10, true), season(2, 0, 10, true)}
 		f.series[f.nextID] = body
-		write(map[string]any{"id": f.nextID})
+		added()
 	case app == "sonarr" && strings.HasPrefix(path, "/api/v3/series/"):
 		id, _ := strconv.Atoi(strings.TrimPrefix(path, "/api/v3/series/"))
 		switch r.Method {
@@ -253,4 +274,14 @@ func (s *setup) titles() map[string]Title {
 		out[title.Name] = title
 	}
 	return out
+}
+
+// reconfigure is adding over the same store with the settings changed.
+func (s *setup) reconfigure(change func(*config.Config)) {
+	cfg := s.service.inv.Config()
+	cfg.Services = slices.Clone(cfg.Services)
+	cfg.Adding.Destinations = slices.Clone(cfg.Adding.Destinations)
+	change(&cfg)
+	s.service = New(inventory.New(cfg, s.service.inv.Store()))
+	s.service.now = func() time.Time { return s.clock }
 }
