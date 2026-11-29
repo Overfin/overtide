@@ -1,7 +1,7 @@
-// Package prowlarr is Overtide's client of Prowlarr: its trackers'
-// limits, and what each was asked, so Overtide's searches stay within
-// them. Prowlarr's API is v1, so only arr's requests are used, not its v3
-// calls.
+// Package prowlarr is Overtide's client of Prowlarr: only whether it
+// answers and its health, for the Services page (Overtide searches nothing
+// since 2026-11-28). Prowlarr's API is v1, so only arr's requests are used,
+// not its v3 calls.
 package prowlarr
 
 import (
