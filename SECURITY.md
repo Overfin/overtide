@@ -141,8 +141,9 @@ Words used below:
     - a kept title (the Kept list, or the `overtide-keep` tag, asked of
       Radarr or Sonarr again just before; an app that can't answer keeps
       its title);
-    - what adding brought in, for 30 days after its files came (a series
-      season by season);
+    - any title, for 30 days after its files came, whoever brought it in
+      (adding, an import list, the operator by hand; a series season by
+      season);
     - on its own, a torrent added less than 7 days ago, or with no known
       date;
     - a torrent under the minimum ratio or, when set, a private tracker's

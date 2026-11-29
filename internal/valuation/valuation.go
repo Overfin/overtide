@@ -46,10 +46,11 @@ func ApplyMedia(mediaItems []model.Media, configuration config.Config) {
 	})
 }
 
-// JustAddedFor is how long what adding brought in (tagged overtide-added or
-// overtide-requested) is protected from removal, counted from its newest
-// file: a film, or each season on its own, so a download that waited still
-// gets its time to be watched.
+// JustAddedFor is how long every title is protected from removal after it
+// arrived, whoever brought it in (adding, an import list, the operator by
+// hand: user, 2026-11-29), counted from its newest file: a film, or each
+// season on its own, so a download that waited still gets its time to be
+// watched.
 const JustAddedFor = 30 * 24 * time.Hour
 
 // justAdded is that protection's reason.
@@ -58,20 +59,17 @@ const justAdded = "Just added"
 // now is the clock JustAddedFor counts on; tests set it.
 var now = time.Now
 
-// applyJustAdded protects what adding brought in for JustAddedFor after its
-// files came: a film whole, a series season by season. What's protected
-// already keeps its reason.
+// applyJustAdded protects every title for JustAddedFor after its files
+// came: a film whole, a series season by season. What's protected already
+// keeps its reason.
 func applyJustAdded(mediaItem *model.Media, at time.Time) {
-	if !model.HasTag(mediaItem.Tags, model.TagAdded) && !model.HasTag(mediaItem.Tags, model.TagRequested) {
-		return
-	}
 	recent := func(added time.Time) (model.Reason, bool) {
 		until := added.Add(JustAddedFor)
 		if added.IsZero() || !at.Before(until) {
 			return model.Reason{}, false
 		}
 		return model.Reason{Label: justAdded, Value: "until " + until.Local().Format("Jan 2"),
-			Note: "Brought in by adding: kept 30 days after its files came, to give people time to watch it."}, true
+			Note: "Just arrived: kept 30 days after its files came, to give people time to watch it."}, true
 	}
 	if mediaItem.Type != model.Series || len(mediaItem.Seasons) == 0 {
 		if reason, ok := recent(mediaItem.FilesAddedAt); ok {

@@ -247,8 +247,8 @@ func TestNewTorrentIsProtectedWithoutObligation(t *testing.T) {
 	}
 }
 
-// What adding brought in is protected for 30 days after its files came: a
-// film whole, a series season by season; other titles, and older files,
+// Every title is protected for 30 days after its files came, whoever
+// brought it in: a film whole, a series season by season; older files
 // aren't.
 func TestJustAddedIsProtected(t *testing.T) {
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
@@ -271,8 +271,12 @@ func TestJustAddedIsProtected(t *testing.T) {
 	if m := byID[1]; !m.Protected || m.ProtectionReason != justAdded || m.RetentionValue != 5 {
 		t.Errorf("fresh film: %+v", m)
 	}
-	if byID[2].Protected || byID[3].Protected {
-		t.Errorf("older or not adding's: %v %v", byID[2].Protected, byID[3].Protected)
+	if byID[2].Protected {
+		t.Errorf("an older film: %+v", byID[2])
+	}
+	// Whoever brought it in (here, no tag of adding's): protected too.
+	if m := byID[3]; !m.Protected || m.ProtectionReason != justAdded {
+		t.Errorf("a fresh film adding didn't bring: %+v", m)
 	}
 	series := byID[4]
 	if series.Protected || series.Seasons[0].Protected || !series.Seasons[1].Protected || series.Seasons[1].ProtectionReason != justAdded {
