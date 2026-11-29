@@ -141,8 +141,11 @@ Words used below:
     its target, only on the disks and services its settings allow,
     and only with Overfin set: before each plan it reads Overfin's scores
     again, and makes no plan when that fails. Without Overfin, plans propose
-    nothing. A removal queued by automatic mode doesn't run if the mode was
-    turned off since.
+    nothing. A plan proposes nothing either while the last file
+    reconciliation couldn't read some folders whole (a permission or I/O
+    error; a file that vanished during the walk doesn't count), until one
+    reads them all. A removal queued by automatic mode doesn't run if the
+    mode was turned off since.
 22. A plan never includes:
     - a title Overfin hasn't scored;
     - a kept title (the Kept list, or the `overtide-keep` tag, asked of
@@ -174,7 +177,8 @@ Words used below:
 25. Every removal is rebuilt and checked again just before it runs, and
     recorded in History before anything is deleted. It names each torrent
     by its client and hash: the same hash in another qBittorrent client is
-    another torrent, and its files are kept with it. A removal queued
+    another torrent, and its files are kept with it: it doesn't back a
+    title, nor go with one, by the other client's files. A removal queued
     before torrents had their client in it names a bare hash; it runs only
     when a single client has that hash, and is refused otherwise.
     - Exception: "Forget missing torrents" takes torrents whose files are

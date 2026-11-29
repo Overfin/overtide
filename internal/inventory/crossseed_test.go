@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/overfin/overtide/internal/config"
@@ -245,5 +246,65 @@ func TestRemovingATorrentInTwoClientsReconcilesInFull(t *testing.T) {
 	}
 	if scope, _ := service.reconciliationScope(); !scope.Full {
 		t.Fatalf("the same torrent in two clients: %+v", scope)
+	}
+}
+
+// The same torrent in another client at a path of its own is an
+// independent copy: it doesn't back the title the first client's copy is
+// hardlinked to, and doesn't join that title's bundle.
+func TestIndependentCopyInAnotherClientIsNotTheTitles(t *testing.T) {
+	film := model.MediaRef{Type: model.Movie, ServiceID: "r1", SourceID: 7}
+	media := []model.Media{{Type: model.Movie, ServiceID: "r1", SourceID: 7, Title: "Film"}}
+	files := []model.File{
+		file("/movies/Film.mkv", 10, 2, 1000),
+		file("/dl/film.mkv", 10, 2, 1000),
+		{Path: "/seedbox/film.mkv", SizeBytes: 1000, Exists: true, IdentityKnown: true, Device: 2, Inode: 20, Links: 1},
+	}
+	mediaRefs := []model.MediaFileRef{{MediaType: model.Movie, ServiceID: "r1", MediaID: 7, Path: "/movies/Film.mkv"}}
+	torrentRefs := []model.TorrentFileRef{
+		{ServiceID: "q1", Hash: "aaa", Path: "/dl/film.mkv"},
+		{ServiceID: "q3", Hash: "aaa", Path: "/seedbox/film.mkv"},
+	}
+	torrents := []model.Torrent{
+		{ServiceID: "q1", Hash: "aaa", AssociationStatus: model.TorrentUnassociated},
+		{ServiceID: "q3", Hash: "aaa", AssociationStatus: model.TorrentUnassociated},
+	}
+	applyTorrentFileEstimates(torrents, files, torrentRefs)
+	applyTorrentMediaHardlinks(torrents, media, files, mediaRefs, torrentRefs)
+	if torrents[0].AssociationStatus != model.TorrentCurrent || !containsMediaRef(torrents[0].HardlinkedMediaItems, film) {
+		t.Fatalf("q1's copy backs the film: %+v", torrents[0])
+	}
+	if torrents[1].AssociationStatus == model.TorrentCurrent || len(torrents[1].MediaItems) > 0 || len(torrents[1].HardlinkedMediaItems) > 0 {
+		t.Fatalf("q3's copy is taken for the film's: %+v", torrents[1])
+	}
+	applyMediaBundleEstimates(media, torrents, files, mediaRefs, torrentRefs)
+	if !media[0].BundleReclaimableKnown || media[0].BundleReclaimableBytes != 1000 {
+		t.Fatalf("the film's bundle frees %d (known %t), want 1000: q3's copy isn't in it", media[0].BundleReclaimableBytes, media[0].BundleReclaimableKnown)
+	}
+}
+
+// A torrent lands on the disk of its own files, not on that of the same
+// hash in another client.
+func TestTorrentsByDeviceByClient(t *testing.T) {
+	dir := t.TempDir()
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := uint64(info.Sys().(*syscall.Stat_t).Dev)
+	service := New(config.Config{}, nil)
+	service.storageRoots = []storageRoot{{Path: dir}}
+	// q1's copy is on a disk Overtide doesn't track, q3's on dir's.
+	service.files = []model.File{
+		{Path: "/elsewhere/film.mkv", Exists: true, IdentityKnown: true, Device: device + 1, Inode: 1, Links: 1},
+		{Path: filepath.Join(dir, "film.mkv"), Exists: true, IdentityKnown: true, Device: device, Inode: 2, Links: 1},
+	}
+	service.torrentFileRefs = []model.TorrentFileRef{
+		{ServiceID: "q1", Hash: "aaa", Path: "/elsewhere/film.mkv"},
+		{ServiceID: "q3", Hash: "aaa", Path: filepath.Join(dir, "film.mkv")},
+	}
+	byDevice := service.TorrentsByDevice([]model.Torrent{{ServiceID: "q1", Hash: "aaa"}, {ServiceID: "q3", Hash: "aaa"}})
+	if list := byDevice[dir]; len(list) != 1 || list[0].ServiceID != "q3" {
+		t.Fatalf("dir's disk has q3's torrent alone: %+v", byDevice)
 	}
 }

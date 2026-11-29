@@ -135,20 +135,10 @@ func applyTorrentFileEstimates(torrents []model.Torrent, files []model.File, ref
 	}
 }
 
-// ownTorrentPaths are t's own paths: the index keeps a torrent's paths by
-// hash, and the same torrent in another client may be at a path of its own.
+// ownTorrentPaths are t's own paths, in its own client: the same torrent
+// in another client may be at a path of its own, and is another torrent.
 func ownTorrentPaths(x *filetopology.Index, t model.Torrent) []string {
-	key := model.TorrentKey(t.ServiceID, t.Hash)
-	var own []string
-	for _, path := range x.TorrentPaths(t.Hash) {
-		for _, owner := range x.TorrentOwners(path) {
-			if model.TorrentKey(owner.ServiceID, owner.Hash) == key {
-				own = append(own, path)
-				break
-			}
-		}
-	}
-	return own
+	return x.TorrentPaths(t.ServiceID, t.Hash)
 }
 
 // allFilesGone reports whether every path was reconciled and found missing
@@ -198,8 +188,8 @@ func applyTorrentMediaHardlinks(torrents []model.Torrent, media []model.Media, f
 		// paths can ever match; narrowing to that candidate set avoids scanning
 		// the entire library for every torrent (O(torrents) instead of
 		// O(torrents x media), which dominates refresh time on large libraries).
-		for _, mediaItem := range candidateMediaRefs(index, torrent.Hash, currentMediaByKey) {
-			matched, _ := index.TorrentMediaPhysicalMatch(torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID)
+		for _, mediaItem := range candidateMediaRefs(index, *torrent, currentMediaByKey) {
+			matched, _ := index.TorrentMediaPhysicalMatch(torrent.ServiceID, torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID)
 			if !matched {
 				continue
 			}
@@ -217,13 +207,13 @@ func applyTorrentMediaHardlinks(torrents []model.Torrent, media []model.Media, f
 			torrent.AssociationReason = "Current filesystem topology proves this torrent physically backs managed media."
 		}
 		for _, mediaItem := range torrent.MediaItems {
-			hardlinked, known := index.TorrentMediaHardlink(torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID)
+			hardlinked, known := index.TorrentMediaHardlink(torrent.ServiceID, torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID)
 			// A torrent seeding the library file itself (the same path, no
 			// second link: data reused in place) backs the title as much as
 			// a hardlink does: removing the title takes its data, so it goes
 			// with the title, and its seeding duties hold the removal back.
 			if !hardlinked {
-				if matched, sure := index.TorrentMediaPhysicalMatch(torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID); matched && sure {
+				if matched, sure := index.TorrentMediaPhysicalMatch(torrent.ServiceID, torrent.Hash, mediaItem.Type, mediaItem.ServiceID, mediaItem.SourceID); matched && sure {
 					hardlinked, known = true, true
 				}
 			}
@@ -237,7 +227,7 @@ func applyTorrentMediaHardlinks(torrents []model.Torrent, media []model.Media, f
 			if mediaItem.Type != model.Series {
 				continue
 			}
-			torrentPaths := index.TorrentPaths(torrent.Hash)
+			torrentPaths := ownTorrentPaths(index, *torrent)
 			for key, paths := range seasonPaths {
 				if key.seriesID != mediaItem.SourceID || key.svcID != mediaItem.ServiceID {
 					continue
@@ -363,13 +353,13 @@ func containsInt(values []int, candidate int) bool {
 }
 
 // candidateMediaRefs returns the current media that physically share an inode
-// with at least one of the torrent's paths, using the same identity data
+// with at least one of the torrent's own paths (in its own client), using the same identity data
 // TorrentMediaPhysicalMatch itself relies on. Any media outside this set is
 // guaranteed to not match, so this only skips calls that would return false.
-func candidateMediaRefs(index *filetopology.Index, hash string, currentMediaByKey map[string]model.MediaRef) []model.MediaRef {
+func candidateMediaRefs(index *filetopology.Index, torrent model.Torrent, currentMediaByKey map[string]model.MediaRef) []model.MediaRef {
 	seen := map[string]bool{}
 	var candidates []model.MediaRef
-	for _, torrentPath := range index.TorrentPaths(hash) {
+	for _, torrentPath := range ownTorrentPaths(index, torrent) {
 		physicalPaths := append([]string{torrentPath}, index.SamePhysicalPaths(torrentPath)...)
 		for _, path := range physicalPaths {
 			for _, ref := range index.MediaOwners(path) {
@@ -412,7 +402,7 @@ func applyMediaBundleEstimates(items []model.Media, torrents []model.Torrent, fi
 		}
 		for _, ref := range t.HardlinkedMediaItems {
 			key := fmt.Sprintf("%s:%s:%d", ref.Type, ref.ServiceID, ref.SourceID)
-			hardlinkPathsByMediaKey[key] = append(hardlinkPathsByMediaKey[key], x.TorrentPaths(t.Hash)...)
+			hardlinkPathsByMediaKey[key] = append(hardlinkPathsByMediaKey[key], ownTorrentPaths(x, t)...)
 		}
 	}
 	for i := range items {
@@ -435,7 +425,7 @@ func mediaRefMap(items []model.Media) map[string]model.MediaRef {
 func torrentOwnerMap(items []model.Torrent) map[string]TorrentFileOwner {
 	out := map[string]TorrentFileOwner{}
 	for _, t := range items {
-		out[strings.ToLower(t.Hash)] = TorrentFileOwner{Hash: t.Hash, Name: t.Name, Status: t.AssociationStatus}
+		out[model.TorrentKey(t.ServiceID, t.Hash)] = TorrentFileOwner{Hash: t.Hash, Name: t.Name, Status: t.AssociationStatus}
 	}
 	return out
 }
@@ -460,10 +450,10 @@ func buildFileViews(paths []string, x *filetopology.Index, mediaRefs map[string]
 			}
 			seenTorrent := map[string]bool{}
 			for _, r := range x.TorrentOwners(peerPath) {
-				h := strings.ToLower(r.Hash)
-				if owner, ok := torrentOwners[h]; ok && !seenTorrent[h] {
+				key := model.TorrentKey(r.ServiceID, r.Hash)
+				if owner, ok := torrentOwners[key]; ok && !seenTorrent[key] {
 					peer.Torrents = append(peer.Torrents, owner)
-					seenTorrent[h] = true
+					seenTorrent[key] = true
 				}
 			}
 			v.SharedWith = append(v.SharedWith, peer)
@@ -495,7 +485,7 @@ func (service *Service) MediaStorage(kind model.MediaType, svcID string, id int)
 			}
 		}
 		if matched {
-			currentPaths = append(currentPaths, x.TorrentPaths(t.Hash)...)
+			currentPaths = append(currentPaths, ownTorrentPaths(x, t)...)
 		}
 	}
 	view.RemoveWithCurrent = x.Estimate(filetopology.Union(paths, currentPaths))
@@ -517,7 +507,7 @@ func (service *Service) TorrentStorage(serviceID, hash string) (TorrentStorageVi
 	torrents := service.TorrentSnapshot()
 	x := filetopology.New(files, mr, tr)
 	own := model.Torrent{ServiceID: serviceID, Hash: hash}
-	paths := x.TorrentPaths(hash)
+	paths := x.TorrentPathsAnyClient(hash)
 	if serviceID != "" {
 		paths = ownTorrentPaths(x, own)
 	}

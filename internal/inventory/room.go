@@ -22,9 +22,18 @@ const (
 // removal steers toward, not a stop: adding goes on past it and removal
 // makes room after. Only the critical threshold stops adding, until
 // removal catches up, so downloads can't fill the disk. A disk that can't
-// be read now, or a folder on no disk Overtide knows, is RoomUnknown.
+// be read now, or a folder on no disk Overtide knows, is RoomUnknown; so is
+// every folder while the last file reconciliation couldn't read some roots
+// whole: the files it missed aren't counted, so a disk past critical could
+// look under it.
 func (service *Service) Room(folder string) (state, reason string) {
 	root := filepath.Clean(folder)
+	service.mu.RLock()
+	incomplete := append([]string(nil), service.walkIncomplete...)
+	service.mu.RUnlock()
+	if len(incomplete) > 0 {
+		return RoomUnknown, "Overtide couldn't read every file under " + strings.Join(incomplete, ", ") + " in its last file reconciliation, so the disks' usage isn't known"
+	}
 	cfg := service.Config()
 	for _, device := range service.StorageDevices() {
 		for _, paths := range device.ServiceRoots {

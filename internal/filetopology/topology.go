@@ -28,9 +28,13 @@ type Index struct {
 	files         map[string]model.File
 	identityPaths map[identity][]string
 	mediaPaths    map[string][]string
-	torrentPaths  map[string][]string
-	mediaByPath   map[string][]model.MediaFileRef
-	torrentByPath map[string][]model.TorrentFileRef
+	// torrentPaths are each torrent's paths by model.TorrentKey (client and
+	// hash): the same torrent in two clients is two torrents, each with
+	// paths of its own. torrentPathsByHash has them all, by hash alone.
+	torrentPaths       map[string][]string
+	torrentPathsByHash map[string][]string
+	mediaByPath        map[string][]model.MediaFileRef
+	torrentByPath      map[string][]model.TorrentFileRef
 }
 
 // mediaKey identifies one media item across multiple configured instances of
@@ -44,12 +48,13 @@ func mediaKey(kind model.MediaType, serviceID string, id int) string {
 
 func New(files []model.File, mediaRefs []model.MediaFileRef, torrentRefs []model.TorrentFileRef) *Index {
 	index := &Index{
-		files:         map[string]model.File{},
-		identityPaths: map[identity][]string{},
-		mediaPaths:    map[string][]string{},
-		torrentPaths:  map[string][]string{},
-		mediaByPath:   map[string][]model.MediaFileRef{},
-		torrentByPath: map[string][]model.TorrentFileRef{},
+		files:              map[string]model.File{},
+		identityPaths:      map[identity][]string{},
+		mediaPaths:         map[string][]string{},
+		torrentPaths:       map[string][]string{},
+		torrentPathsByHash: map[string][]string{},
+		mediaByPath:        map[string][]model.MediaFileRef{},
+		torrentByPath:      map[string][]model.TorrentFileRef{},
 	}
 	for _, file := range files {
 		cleanPath := filepath.Clean(file.Path)
@@ -68,8 +73,10 @@ func New(files []model.File, mediaRefs []model.MediaFileRef, torrentRefs []model
 	}
 	for _, torrentRef := range torrentRefs {
 		cleanPath := filepath.Clean(torrentRef.Path)
+		key := model.TorrentKey(torrentRef.ServiceID, torrentRef.Hash)
+		index.torrentPaths[key] = appendUnique(index.torrentPaths[key], cleanPath)
 		normalizedHash := strings.ToLower(torrentRef.Hash)
-		index.torrentPaths[normalizedHash] = appendUnique(index.torrentPaths[normalizedHash], cleanPath)
+		index.torrentPathsByHash[normalizedHash] = appendUnique(index.torrentPathsByHash[normalizedHash], cleanPath)
 		index.torrentByPath[cleanPath] = append(index.torrentByPath[cleanPath], torrentRef)
 	}
 	for _, paths := range index.identityPaths {
@@ -91,8 +98,15 @@ func (index *Index) MediaPaths(kind model.MediaType, serviceID string, id int) [
 	return append([]string(nil), index.mediaPaths[mediaKey(kind, serviceID, id)]...)
 }
 
-func (index *Index) TorrentPaths(hash string) []string {
-	return append([]string(nil), index.torrentPaths[strings.ToLower(hash)]...)
+// TorrentPaths are the paths of the torrent hash in the client serviceID,
+// never those of the same hash in another client.
+func (index *Index) TorrentPaths(serviceID, hash string) []string {
+	return append([]string(nil), index.torrentPaths[model.TorrentKey(serviceID, hash)]...)
+}
+
+// TorrentPathsAnyClient are the paths of the hash in every client.
+func (index *Index) TorrentPathsAnyClient(hash string) []string {
+	return append([]string(nil), index.torrentPathsByHash[strings.ToLower(hash)]...)
 }
 
 func (index *Index) File(path string) (model.File, bool) {
@@ -122,14 +136,15 @@ func (index *Index) TorrentOwners(path string) []model.TorrentFileRef {
 	return append([]model.TorrentFileRef(nil), index.torrentByPath[filepath.Clean(path)]...)
 }
 
-// TorrentMediaHardlink reports whether at least one torrent path and one media
+// TorrentMediaHardlink reports whether at least one path of the torrent hash in
+// client torrentServiceID and one media
 // path are distinct directory entries for the same physical inode. known is
 // false when either owner has no indexed paths or any required identity fact is
 // missing; a proven hardlink remains authoritative even if another file in the
 // relationship is unknown.
-func (index *Index) TorrentMediaHardlink(hash string, kind model.MediaType, serviceID string, id int) (hardlinked, known bool) {
+func (index *Index) TorrentMediaHardlink(torrentServiceID, hash string, kind model.MediaType, serviceID string, id int) (hardlinked, known bool) {
 	mediaPaths := index.MediaPaths(kind, serviceID, id)
-	torrentPaths := index.TorrentPaths(hash)
+	torrentPaths := index.TorrentPaths(torrentServiceID, hash)
 	if len(mediaPaths) == 0 || len(torrentPaths) == 0 {
 		return false, false
 	}
@@ -164,13 +179,14 @@ func (index *Index) TorrentMediaHardlink(hash string, kind model.MediaType, serv
 	return false, complete
 }
 
-// TorrentMediaPhysicalMatch reports whether a torrent and managed media claim
+// TorrentMediaPhysicalMatch reports whether a torrent (hash in client
+// torrentServiceID) and managed media claim
 // the same physical inode. Unlike TorrentMediaHardlink, the two owners may
 // claim the exact same pathname; that still proves the torrent currently backs
 // the managed file even though it is not a distinct hardlink directory entry.
-func (index *Index) TorrentMediaPhysicalMatch(hash string, kind model.MediaType, serviceID string, id int) (matched, known bool) {
+func (index *Index) TorrentMediaPhysicalMatch(torrentServiceID, hash string, kind model.MediaType, serviceID string, id int) (matched, known bool) {
 	mediaPaths := index.MediaPaths(kind, serviceID, id)
-	torrentPaths := index.TorrentPaths(hash)
+	torrentPaths := index.TorrentPaths(torrentServiceID, hash)
 	if len(mediaPaths) == 0 || len(torrentPaths) == 0 {
 		return false, false
 	}
