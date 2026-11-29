@@ -29,6 +29,7 @@ func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRu
 		case model.Movie:
 			state, ok := a.radarrs[title.ServiceID]
 			if !ok {
+				a.serviceGone(title, now)
 				continue
 			}
 			movie, there := state.byID[title.ArrID]
@@ -53,6 +54,7 @@ func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRu
 		case model.Series:
 			state, ok := a.sonarrs[title.ServiceID]
 			if !ok {
+				a.serviceGone(title, now)
 				continue
 			}
 			series, there := state.byID[title.ArrID]
@@ -106,6 +108,17 @@ func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRu
 		}
 	}
 	return titles
+}
+
+// serviceGone ends a title whose Radarr or Sonarr wasn't read: left as it
+// was while that service only couldn't be read, gone once it's no longer
+// in the settings (removed, or replaced by another), so it doesn't stay in
+// progress, holding a place, forever.
+func (a arrs) serviceGone(title *Title, now time.Time) {
+	if _, failed := a.errs[title.ServiceID]; failed {
+		return
+	}
+	title.State, title.DoneAt, title.Why = Gone, now, "Its service was removed from the settings"
 }
 
 // progress is a series' episodes with a file and wanted, over the seasons

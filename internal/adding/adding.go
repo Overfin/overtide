@@ -39,7 +39,7 @@ const (
 	// RunEvery is how often a run goes.
 	RunEvery = 5 * time.Minute
 	// SeriesAtOnce is how many series from Overfin's suggestions may be in
-	// progress at once.
+	// progress at once, those not aired yet included.
 	SeriesAtOnce = 2
 	// AddsPerRun bounds what one run adds, whatever the day's limit.
 	AddsPerRun = 5
@@ -139,6 +139,12 @@ type Title struct {
 }
 
 func (title Title) id() string { return title.ServiceID + "|" + title.Key }
+
+// takesSeriesPlace reports whether the title holds one of SeriesAtOnce: a
+// suggested series Overtide added, not done yet, aired or not.
+func (title Title) takesSeriesPlace() bool {
+	return title.Kind == model.Series && title.Ours && !title.Wish && (title.State == InProgress || title.State == NotOut)
+}
 
 func movieKey(tmdbID int) string  { return fmt.Sprintf("movie:%d", tmdbID) }
 func seriesKey(tvdbID int) string { return fmt.Sprintf("series:%d", tvdbID) }

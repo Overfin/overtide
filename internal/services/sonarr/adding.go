@@ -138,6 +138,21 @@ func (client *Client) AllSeries() ([]Series, error) {
 	return series, client.Get("/api/v3/series", &series)
 }
 
+// SeriesByTVDB is the series with that TVDB ID in Sonarr, false when
+// Sonarr has none.
+func (client *Client) SeriesByTVDB(tvdbID int) (Series, bool, error) {
+	var all []Series
+	if err := client.Get(fmt.Sprintf("/api/v3/series?tvdbId=%d", tvdbID), &all); err != nil {
+		return Series{}, false, err
+	}
+	for _, series := range all {
+		if series.TVDBID == tvdbID {
+			return series, true, nil
+		}
+	}
+	return Series{}, false, nil
+}
+
 // DeleteSeries takes a series out of Sonarr with its files, without adding
 // it to the import list exclusions.
 func (client *Client) DeleteSeries(seriesID int) error {
