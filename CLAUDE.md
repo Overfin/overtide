@@ -52,8 +52,8 @@ part of the Overfin project: it works the way Overfin's server does.
 - `internal/httpui`: the JSON API, sign-in, live updates, serving the built panel
 - `internal/inventory`: what the services report, reconciled
 - `internal/cleanup`: the removal planner (cleanup plans)
-- `internal/valuation`: Retention Value (Overfin's scores, unchanged) and
-  torrent protections
+- `internal/protection`: Retention Value (Overfin's scores, unchanged), and
+  title and torrent protections
 - `internal/services/*`: one client per service (Radarr, Sonarr,
   qBittorrent, Overfin…)
 - `internal/store`: SQLite
