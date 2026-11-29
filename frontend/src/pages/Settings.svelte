@@ -1,7 +1,7 @@
 <!-- Settings: the password, adding, and when Overtide may remove titles
      on its own. -->
 <script lang="ts">
-  import { PageHead, Card, Setting, Status, Busy, Loading, Notice, toast } from '@overfin/ui';
+  import { PageHead, Card, Setting, Status, Busy, Loading, Notice, toast, ask } from '@overfin/ui';
   import { get, put } from '../lib/api';
   import type { Settings } from '../lib/types-services';
   import PasswordForm from '../parts/settings/PasswordForm.svelte';
@@ -38,6 +38,41 @@
     }
   }
 
+  // removalRisk is what to ask before a save that starts real removals:
+  // dry run turned off, or automatic removal switched to Auto. Null when
+  // the save changes neither.
+  function removalRisk(): { title: string; message: string; yes: string } | null {
+    if (!data) return null;
+    const dryOff = data.dryRun && !dryRun;
+    const toAuto = data.autoMode !== 'auto' && autoMode === 'auto';
+    if (dryOff && toAuto) {
+      return {
+        title: 'Start real removals?',
+        message: 'Dry run goes off and automatic removal goes to Auto: Overtide will delete titles and torrents, with their files, on its own whenever a disk is over its target. Removals from the Plan page delete for real too.',
+        yes: 'Start removing',
+      };
+    }
+    if (dryOff) {
+      return {
+        title: 'Turn dry run off?',
+        message: autoMode === 'auto'
+          ? 'Removals will delete for real: automatic removal is on Auto, so Overtide will delete titles and torrents, with their files, on its own whenever a disk is over its target, and removals from the Plan page delete too.'
+          : 'Removals will delete for real: removing from the Plan page deletes titles and torrents, with their files.' + (autoMode === 'confirm' ? ' Automatic removal stays on Confirm: it plans, you remove.' : ''),
+        yes: 'Turn dry run off',
+      };
+    }
+    if (toAuto) {
+      return {
+        title: 'Switch automatic removal to Auto?',
+        message: dryRun
+          ? 'Overtide will remove titles and torrents on its own whenever a disk is over its target. Dry run is on, so for now it only records what it would remove; once dry run is off, it deletes them with their files.'
+          : 'Overtide will delete titles and torrents, with their files, on its own whenever a disk is over its target, with nobody confirming.',
+        yes: 'Switch to Auto',
+      };
+    }
+    return null;
+  }
+
   async function save() {
     status = { text: '', kind: '' };
     // An empty field means 0, off.
@@ -47,6 +82,8 @@
       status = { text: 'Days of seeding for private torrents must be a whole number', kind: 'error' };
       return;
     }
+    const risk = removalRisk();
+    if (risk && !(await ask(risk.message, { title: risk.title, yes: risk.yes, danger: true }))) return;
     try {
       fill(await put<Settings>('/api/settings/removal', {
         autoMode,

@@ -93,9 +93,10 @@ func send(t *testing.T, handler http.Handler, method, path string, body any, coo
 	request := httptest.NewRequest(method, path, bytes.NewReader(raw))
 	request.Header.Set("Content-Type", "application/json")
 	if path == "/api/setup" {
-		// Setup as opened by Overtide's address, which asks no code
-		// (TestSetupByNameNeedsTheCode tests the code).
-		request.Host = "192.0.2.1:8088"
+		// Setup as opened on Overtide's own machine by its address,
+		// which asks no code (setup_code_test.go tests the code).
+		request.RemoteAddr = "127.0.0.1:40000"
+		request.Host = "127.0.0.1:8088"
 	}
 	if cookie != nil {
 		request.AddCookie(cookie)

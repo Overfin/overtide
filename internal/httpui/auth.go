@@ -275,7 +275,7 @@ type sessionState struct {
 func (server *Server) session(w http.ResponseWriter, r *http.Request) {
 	cfg := server.inv.Config()
 	state := sessionState{NeedsSetup: cfg.Auth.Username == ""}
-	state.SetupCode = state.NeedsSetup && setupNeedsCode(r)
+	state.SetupCode = state.NeedsSetup && setupNeedsCode(r, cfg.Proxies)
 	if !state.NeedsSetup && server.signedIn(r) {
 		state.SignedIn, state.Username = true, cfg.Auth.Username
 	}
@@ -292,12 +292,29 @@ type credentials struct {
 }
 
 // setupNeedsCode reports whether setup must be given the code from the
-// log: when the panel is opened by a name, not an address or localhost.
-// A hostile page can point a name of its own at Overtide's address (DNS
-// rebinding) and, the browser taking it for that page's own site, make
-// the account before the operator does. It can't do that under an address,
-// nor under localhost, which browsers keep to this machine.
-func setupNeedsCode(r *http.Request) bool {
+// log: always, but for a browser on Overtide's own machine opening it by
+// an address or localhost. What counts is the connection's own address
+// (r.RemoteAddr), never a header: a client anywhere can send any Host.
+// From loopback too, the code is asked when the panel is opened by a name
+// (a hostile page can point a name of its own at Overtide, DNS rebinding,
+// and the browser takes it for that page's own site), and when the
+// connection comes from a reverse proxy: one listed in trusted proxies,
+// or one saying it forwards (X-Forwarded-For, Forwarded, X-Real-IP). Its
+// clients are anyone.
+func setupNeedsCode(r *http.Request, trusted []netip.Prefix) bool {
+	remote, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		remote = r.RemoteAddr
+	}
+	address, err := netip.ParseAddr(remote)
+	if err != nil || !address.Unmap().IsLoopback() || isTrusted(address, trusted) {
+		return true
+	}
+	for _, header := range []string{"X-Forwarded-For", "Forwarded", "X-Real-Ip"} {
+		if r.Header.Get(header) != "" {
+			return true
+		}
+	}
 	host := r.Host
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -306,7 +323,7 @@ func setupNeedsCode(r *http.Request) bool {
 	if strings.EqualFold(host, "localhost") {
 		return false
 	}
-	_, err := netip.ParseAddr(host)
+	_, err = netip.ParseAddr(host)
 	return err != nil
 }
 
@@ -330,7 +347,7 @@ func (server *Server) currentSetupCode() (string, error) {
 		code[i] = setupCodeAlphabet[int(b)%len(setupCodeAlphabet)]
 	}
 	server.setupCode = string(code)
-	log.Printf("[auth] no admin account yet. Setup code, asked when the panel is opened by a name rather than an address: %s", server.setupCode)
+	log.Printf("[auth] no admin account yet. Setup code, asked unless the panel is opened on this machine by an address or localhost: %s", server.setupCode)
 	return server.setupCode, nil
 }
 
@@ -347,7 +364,7 @@ func (server *Server) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if setupNeedsCode(r) {
+	if setupNeedsCode(r, server.inv.Config().Proxies) {
 		code, err := server.currentSetupCode()
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err.Error())
