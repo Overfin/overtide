@@ -47,8 +47,8 @@ func FuzzHardlinked(f *testing.F) {
 		}
 
 		index := New(files, mediaRefs, torrentRefs)
-		hardlinked, known := index.TorrentMediaHardlink("abc", model.Movie, "radarr", 1)
-		h2, k2 := index.PathsHardlinked(index.MediaPaths(model.Movie, "radarr", 1), index.TorrentPaths("abc"))
+		hardlinked, known := index.TorrentMediaHardlink("", "abc", model.Movie, "radarr", 1)
+		h2, k2 := index.PathsHardlinked(index.MediaPaths(model.Movie, "radarr", 1), index.TorrentPaths("", "abc"))
 		if hardlinked != h2 || known != k2 {
 			t.Fatalf("TorrentMediaHardlink (%v, %v), PathsHardlinked (%v, %v)", hardlinked, known, h2, k2)
 		}

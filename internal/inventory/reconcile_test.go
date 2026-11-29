@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -150,12 +151,12 @@ func TestWalkStorageRootsMergesOverlappingServiceContexts(t *testing.T) {
 	if err := os.WriteFile(path, []byte("media"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	files, err := walkStorageRoots([]storageRoot{
+	files, incomplete := walkStorageRoots([]storageRoot{
 		{Path: root, Service: config.Service{ID: "radarr", Type: "radarr", Name: "Movies"}},
 		{Path: root, Service: config.Service{ID: "sonarr", Type: "sonarr", Name: "Series"}},
 	})
-	if err != nil {
-		t.Fatal(err)
+	if len(incomplete) > 0 {
+		t.Fatal(incomplete)
 	}
 	if len(files) != 1 || len(files[0].StorageContexts) != 2 {
 		t.Fatalf("files=%#v", files)
@@ -247,11 +248,111 @@ func TestReconcileFilesSucceedsWithNoServicesConfigured(t *testing.T) {
 	}
 }
 
-// walkRoots walks paths as storage roots of one test service.
+// walkRoots walks paths as storage roots of one test service; an error when
+// some couldn't be read whole.
 func walkRoots(paths []string) ([]model.File, error) {
 	roots := make([]storageRoot, 0, len(paths))
 	for _, p := range paths {
 		roots = append(roots, storageRoot{Path: p, Service: config.Service{ID: "test", Name: "Storage"}})
 	}
-	return walkStorageRoots(roots)
+	files, incomplete := walkStorageRoots(roots)
+	if len(incomplete) > 0 {
+		return files, fmt.Errorf("incomplete: %v", incomplete)
+	}
+	return files, nil
+}
+
+// A file that vanishes, or a directory that can't be read, skips that
+// entry alone: the rest of the root is walked, and the root is counted
+// incomplete only when something other than a vanished file got in the way.
+func TestWalkGoesOnPastAnUnreadableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "a-locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "hidden.mkv"), []byte("media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after := filepath.Join(root, "z-after.mkv")
+	if err := os.WriteFile(after, []byte("media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	files, incomplete := walkStorageRoots([]storageRoot{{Path: root}})
+	if len(files) != 1 || files[0].Path != after {
+		t.Fatalf("the file after the unreadable directory is walked: %#v", files)
+	}
+	if len(incomplete) != 1 || incomplete[0] != root {
+		t.Fatalf("incomplete=%v, want [%s]", incomplete, root)
+	}
+}
+
+// A root counted incomplete makes the file model partial and Room unknown,
+// until a full reconciliation reads everything again.
+func TestPartialWalkIsNotTrusted(t *testing.T) {
+	dir := t.TempDir()
+	service := New(config.Config{}, nil)
+	service.storageRoots = []storageRoot{{Path: dir, Service: config.Service{ID: "r1", Type: "radarr", Name: "Movies"}}}
+	service.reliability.FileModel = "reliable"
+	if state, _ := service.Room(dir); state == RoomUnknown {
+		t.Fatalf("a complete walk: Room=%s", state)
+	}
+	service.walkIncomplete = []string{dir}
+	if got := service.ReliabilitySnapshot().FileModel; got != "partial" {
+		t.Fatalf("FileModel=%q, want partial", got)
+	}
+	if state, reason := service.Room(dir); state != RoomUnknown {
+		t.Fatalf("Room=%s (%s), want unknown", state, reason)
+	}
+}
+
+// A full reconciliation whose walk can't read a directory publishes what it
+// read, as partial; the next one that reads everything is reliable again.
+func TestReconcileFilesPublishesAPartialWalkAsPartial(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0o755)
+	radarrSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/system/status":
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v3/rootfolder":
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"path": root}})
+		default:
+			t.Fatalf("unexpected radarr request: %s", r.URL.Path)
+		}
+	}))
+	defer radarrSrv.Close()
+	service := New(config.Config{Services: []config.Service{{ID: "r1", Type: "radarr", Name: "Movies", URL: radarrSrv.URL}}}, nil)
+	if err := service.ReconcileFiles(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := service.ReliabilitySnapshot().FileModel; got != "partial" {
+		t.Fatalf("FileModel=%q, want partial", got)
+	}
+	if state, _ := service.Room(root); state != RoomUnknown {
+		t.Fatalf("Room=%s, want unknown", state)
+	}
+	if err := os.Chmod(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ReconcileFiles(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := service.ReliabilitySnapshot().FileModel; got != "reliable" {
+		t.Fatalf("FileModel=%q after a complete walk, want reliable", got)
+	}
 }

@@ -219,6 +219,61 @@ func TestReconcileInventoryDeltaPublishDoesNotCollideWithUntouchedRows(t *testin
 	}
 }
 
+// A download walked before it was done is walked again once done, though
+// it didn't move: its size on disk was only what had arrived.
+func TestFinishedDownloadIsMeasuredAgain(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "release.mkv")
+	if err := os.WriteFile(path, []byte("part"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldFiles, err := walkRoots([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, make([]byte, 1<<20), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	qbSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode([]any{map[string]any{"index": 0, "name": "release.mkv", "size": 1 << 20}})
+	}))
+	defer qbSrv.Close()
+	cfg := config.Config{Services: []config.Service{{ID: "qb1", Type: "qbittorrent", Name: "qBittorrent", URL: qbSrv.URL, APIKey: "token"}}}
+	service := New(cfg, nil)
+	refs := []model.TorrentFileRef{{ServiceID: "qb1", Client: "qBittorrent", Hash: "aaa", Path: path}}
+	downloading := []model.Torrent{{ServiceID: "qb1", Hash: "aaa", SavePath: root, ContentPath: path, Progress: 0.1}}
+	done := []model.Torrent{{ServiceID: "qb1", Hash: "aaa", SavePath: root, ContentPath: path, Progress: 1}}
+	service.mu.Lock()
+	service.generation = 2
+	service.filesUpdated = time.Now()
+	service.files, service.torrentFileRefs, service.torrents = oldFiles, refs, downloading
+	service.mu.Unlock()
+
+	if inventoryFingerprint(nil, downloading) == inventoryFingerprint(nil, done) {
+		t.Fatal("a download done changes nothing in the inventory's fingerprint")
+	}
+	delta := computeInventoryDelta(nil, nil, downloading, done)
+	if len(delta.changedTorrentHashes) != 1 || delta.changedTorrentHashes[0] != "aaa" {
+		t.Fatalf("changedTorrentHashes=%#v", delta.changedTorrentHashes)
+	}
+	result, err := service.reconcileInventoryDelta(context.Background(), delta, nil, nil, downloading, done)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range result.files {
+		if f.Path == path {
+			found = true
+			if f.SizeBytes < 1<<20 {
+				t.Fatalf("its size is still the partial one: %d", f.SizeBytes)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("its file isn't in the topology: %#v", result.files)
+	}
+}
+
 func TestReconcileInventoryDeltaHandlesTorrentSavePathMoveAndRemoval(t *testing.T) {
 	root := t.TempDir()
 	movedTorrentDir := filepath.Join(root, "complete")

@@ -8,6 +8,7 @@ import (
 	"log"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,12 +66,18 @@ type Service struct {
 	lastErr          error
 	refreshing       bool
 	reliability      Reliability
-	baseReady        chan struct{}
-	baseReadyOnce    sync.Once
-	stageTimings     map[string]time.Duration
-	validatedBaseAt  time.Time
-	generation       uint64
-	fileGeneration   uint64
+	// walkIncomplete are the roots the last full file reconciliation
+	// couldn't read whole. Only a full reconciliation sets it: a delta or
+	// targeted one sees a part only, and can't say the rest is read now.
+	// While it isn't empty, the file model is "partial" (ReliabilitySnapshot)
+	// and Room trusts no disk's usage.
+	walkIncomplete  []string
+	baseReady       chan struct{}
+	baseReadyOnce   sync.Once
+	stageTimings    map[string]time.Duration
+	validatedBaseAt time.Time
+	generation      uint64
+	fileGeneration  uint64
 	// fileTopologyVersion increments every time files/mediaFileRefs/
 	// torrentFileRefs/unmanaged is published, by whichever of the three
 	// writers (full reconcileFiles, reconcileTargeted, or Refresh's inline
@@ -237,9 +244,19 @@ func inventoryFingerprint(items []model.Media, torrents []model.Torrent) [32]byt
 		fmt.Fprintf(&b, "m\x00%s\x00%d\x00%s\x00%d\n", m.Type, m.SourceID, filepath.Clean(m.Path), m.SizeBytes)
 	}
 	for _, t := range tors {
-		fmt.Fprintf(&b, "t\x00%s\x00%s\n", strings.ToLower(t.Hash), filepath.Clean(t.SavePath))
+		fmt.Fprintf(&b, "t\x00%s\x00%s\n", strings.ToLower(t.Hash), torrentFilesFacts(t))
 	}
 	return sha256.Sum256([]byte(b.String()))
+}
+
+// torrentFilesFacts are a torrent's facts that, when they change, mean its
+// files must be measured again: where they are, and whether the download
+// is done. A download walked before it was done counts only the blocks it
+// had then (qBittorrent doesn't preallocate by default), so once done it's
+// walked again, not left at its partial size until the next full
+// reconciliation.
+func torrentFilesFacts(t model.Torrent) string {
+	return filepath.Clean(t.SavePath) + "\x00" + filepath.Clean(t.ContentPath) + "\x00" + strconv.FormatBool(t.Progress >= 1)
 }
 
 func enrichmentInitialState(configured bool) string {
@@ -260,10 +277,18 @@ func enrichmentInitialStateFromCache(configured bool) string {
 	return "not configured"
 }
 
+// ReliabilitySnapshot is what can be trusted now. The file model is
+// "partial" when the last full walk couldn't read some roots whole: the
+// files it missed are missing from the disks' usage too, so a disk looks
+// emptier than it is, and nothing is planned from it.
 func (service *Service) ReliabilitySnapshot() Reliability {
 	service.mu.RLock()
 	defer service.mu.RUnlock()
-	return service.reliability
+	reliability := service.reliability
+	if reliability.FileModel == "reliable" && len(service.walkIncomplete) > 0 {
+		reliability.FileModel = "partial"
+	}
+	return reliability
 }
 
 func (service *Service) RefreshAdvisory() string {

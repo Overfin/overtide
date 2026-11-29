@@ -83,7 +83,7 @@ func computeInventoryDelta(oldMedia, newMedia []model.Media, oldTorrents, newTor
 			delta.newTorrentHashes = append(delta.newTorrentHashes, hash)
 			continue
 		}
-		if filepath.Clean(old.SavePath) != filepath.Clean(t.SavePath) {
+		if torrentFilesFacts(old) != torrentFilesFacts(t) {
 			delta.changedTorrentHashes = append(delta.changedTorrentHashes, hash)
 		}
 	}
@@ -372,9 +372,12 @@ func (service *Service) reconcileInventoryDelta(ctx context.Context, delta inven
 		if !info.IsDir() {
 			continue
 		}
-		walked, err := walkStorageRoots([]storageRoot{root})
-		if err != nil {
-			return result, fmt.Errorf("scan scoped root %s: %w", root.Path, err)
+		// A part not read would drop its files from the topology: the
+		// delta fails instead, and the file model is stale until the next
+		// full reconciliation.
+		walked, incomplete := walkStorageRoots([]storageRoot{root})
+		if len(incomplete) > 0 {
+			return result, fmt.Errorf("scan scoped root %s: couldn't read all of it", root.Path)
 		}
 		scopedFiles = append(scopedFiles, walked...)
 	}

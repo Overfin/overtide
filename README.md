@@ -92,7 +92,7 @@ In Settings, **Where titles go** lists the destinations: a Radarr (films) or a S
 Overtide finds your disks from the folders your services report, and gives each two thresholds:
 
 - **Target** (90% by default): the usage Overtide steers toward. It isn't a wall: adding goes first, and removal brings the disk back under its target. So your space stays used, and titles keep rolling.
-- **Critical** (95% by default): the one hard stop. Past it, Overtide adds nothing more there until removal catches up. A disk Overtide can't read or doesn't know stops adding too, except in dry run. What Radarr and Sonarr grab on their own (new episodes of the series they follow, upgrades) is theirs.
+- **Critical** (95% by default): the one hard stop. Past it, Overtide adds nothing more there until removal catches up. A disk Overtide can't read or doesn't know stops adding too, except in dry run; so does every disk while the last file reconciliation couldn't read some folders whole, as what it missed would be missing from the usage. What Radarr and Sonarr grab on their own (new episodes of the series they follow, upgrades) is theirs.
 
 Space used by things outside Overtide's view is set aside, not counted against it.
 

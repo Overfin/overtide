@@ -408,19 +408,21 @@ func (service *Service) TorrentsByDevice(items []model.Torrent) map[string][]mod
 			deviceByPath[f.Path] = f.Device
 		}
 	}
-	deviceByHash := map[string]uint64{}
+	// By client and hash: the same torrent in another client has files of
+	// its own, maybe on another disk.
+	deviceByKey := map[string]uint64{}
 	for _, ref := range torrentRefs {
-		hash := strings.ToLower(ref.Hash)
-		if _, known := deviceByHash[hash]; known {
+		key := model.TorrentKey(ref.ServiceID, ref.Hash)
+		if _, known := deviceByKey[key]; known {
 			continue
 		}
 		if device, ok := deviceByPath[ref.Path]; ok {
-			deviceByHash[hash] = device
+			deviceByKey[key] = device
 		}
 	}
 	out := map[string][]model.Torrent{}
 	for _, item := range items {
-		device, ok := deviceByHash[strings.ToLower(item.Hash)]
+		device, ok := deviceByKey[model.TorrentKey(item.ServiceID, item.Hash)]
 		if !ok {
 			continue
 		}

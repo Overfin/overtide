@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -236,15 +237,6 @@ func physicalSizeBytes(logicalSize int64, sys any) int64 {
 	return logicalSize
 }
 
-// walkStorageRoots is deliberately tolerant of an individual root being
-// unreachable (a missing/mismatched Docker volume mount, most often) or
-// erroring out partway through its walk (e.g. a permission problem):
-// skipping just that root and continuing with the rest is what lets
-// reconciliation — and therefore cleanup planning for every unaffected
-// device — keep running instead of pausing entirely over one bad path.
-// StorageCapabilities does its own independent live stat check for
-// surfacing the gap in the UI, so this function doesn't need to report
-// anything back about what it skipped.
 // missingTorrentFiles records, as missing, the torrent files the walk
 // should have found but didn't: under a root that was reachable, so they're
 // gone from disk, not merely not inspected. A torrent whose files are all
@@ -285,13 +277,29 @@ func missingTorrentFiles(refs []model.TorrentFileRef, found map[string]bool, roo
 	return missing
 }
 
-func walkStorageRoots(roots []storageRoot) ([]model.File, error) {
+// walkStorageRoots walks every root and returns the regular files under
+// them, and the roots it couldn't read whole (incomplete), by path.
+//
+// A root that doesn't exist (a Docker volume not mounted, most often) is
+// skipped: it has nothing to count, its disk isn't known, and
+// StorageCapabilities shows it. An entry that vanished during the walk (an
+// import, an upgrade deleting the old file, qBittorrent moving a finished
+// download) is skipped too: that's ordinary. Any other error (permission,
+// I/O, a stale NFS handle) skips just that entry, or that directory's
+// contents, and the walk goes on; its root is then incomplete: what wasn't
+// read is missing from the disk's accounting, so the disk would look
+// emptier than it is.
+func walkStorageRoots(roots []storageRoot) (files []model.File, incomplete []string) {
 	contextRoots := collapseStorageRoots(roots)
 	physicalCandidates := make([]string, 0, len(contextRoots))
+	unreadable := map[string]bool{}
 	for _, contextRoot := range contextRoots {
 		info, err := os.Stat(contextRoot.Path)
 		if err != nil {
 			log.Printf("[inventory] storage root unreachable, skipping: %s (%s): %v", contextRoot.Path, contextRoot.Service.Name, err)
+			if !errors.Is(err, fs.ErrNotExist) {
+				unreadable[contextRoot.Path] = true
+			}
 			continue
 		}
 		if !info.IsDir() {
@@ -305,9 +313,19 @@ func walkStorageRoots(roots []storageRoot) ([]model.File, error) {
 	physicalRoots := collapse(physicalCandidates)
 	byPath := map[string]*model.File{}
 	for _, root := range physicalRoots {
-		e := filepath.WalkDir(root, func(p string, d fs.DirEntry, e error) error {
+		skipped := func(p string, err error) {
+			log.Printf("[inventory] can't read %s, skipped (its root %s is counted incomplete): %v", p, root, err)
+			unreadable[root] = true
+		}
+		// The callback never returns an error, so the walk always goes on.
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, e error) error {
 			if e != nil {
-				return e
+				// A directory whose contents couldn't be read is called
+				// again with the error: what it did list is walked still.
+				if !errors.Is(e, fs.ErrNotExist) {
+					skipped(p, e)
+				}
+				return nil
 			}
 			if d.Type()&os.ModeSymlink != 0 {
 				return nil
@@ -317,7 +335,10 @@ func walkStorageRoots(roots []storageRoot) ([]model.File, error) {
 			}
 			i, e := d.Info()
 			if e != nil {
-				return e
+				if !errors.Is(e, fs.ErrNotExist) {
+					skipped(p, e)
+				}
+				return nil
 			}
 			if !i.Mode().IsRegular() {
 				return nil
@@ -339,16 +360,13 @@ func walkStorageRoots(roots []storageRoot) ([]model.File, error) {
 			byPath[p] = &f
 			return nil
 		})
-		if e != nil {
-			log.Printf("[inventory] error scanning storage root, skipping rest of it: %s: %v", root, e)
-		}
 	}
-	out := make([]model.File, 0, len(byPath))
+	files = make([]model.File, 0, len(byPath))
 	for _, f := range byPath {
-		out = append(out, *f)
+		files = append(files, *f)
 	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Path) < strings.ToLower(out[j].Path) })
-	return out, nil
+	sort.Slice(files, func(i, j int) bool { return strings.ToLower(files[i].Path) < strings.ToLower(files[j].Path) })
+	return files, sortedKeys(unreadable)
 }
 
 func serviceName(c config.Config, typ, fallback string) string {
@@ -507,10 +525,9 @@ func (service *Service) reconcileFiles(ctx context.Context) error {
 	service.storageRoots = collapseStorageRoots(roots)
 	service.mu.Unlock()
 	stageStarted = time.Now()
-	files, err := walkStorageRoots(roots)
-	if err != nil {
-		return service.setFilesError(err)
-	}
+	// A walk that couldn't read everything is still published (what it read
+	// is right), but as partial: see walkIncomplete.
+	files, incompleteRoots := walkStorageRoots(roots)
 	metrics["filesystem"] = time.Since(stageStarted).Round(time.Millisecond)
 	metrics["paths"] = len(files)
 	byPath := map[string]bool{}
@@ -711,6 +728,7 @@ func (service *Service) reconcileFiles(ctx context.Context) error {
 	service.unmanagedUpdated = now
 	service.unmanagedErr = nil
 	service.reliability.FileModel = "reliable"
+	service.walkIncomplete = incompleteRoots
 	service.fileGeneration = generation
 	service.fileTopologyVersion++
 	service.torrents = tc

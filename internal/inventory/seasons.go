@@ -158,7 +158,7 @@ func applySeasonBundleEstimates(items []model.Media, torrents []model.Torrent, f
 			}
 			for _, season := range t.HardlinkedSeasons {
 				key := seasonKey{svcID: ref.ServiceID, seriesID: ref.SourceID, season: season}
-				hardlinkPathsByKey[key] = append(hardlinkPathsByKey[key], x.TorrentPaths(t.Hash)...)
+				hardlinkPathsByKey[key] = append(hardlinkPathsByKey[key], ownTorrentPaths(x, t)...)
 			}
 		}
 	}
