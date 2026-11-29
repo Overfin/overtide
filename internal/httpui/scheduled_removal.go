@@ -32,6 +32,13 @@ type scheduledRemovalCommand struct {
 	// Automatic marks one automatic mode queued: it runs only if the mode
 	// is still on then.
 	Automatic bool `json:"automatic,omitempty"`
+	// After are the removals of its cleanup group queued before it (the
+	// other seasons a pack backs, the one carrying the pack first): it runs
+	// only once each of them was done, as alone it would free nothing.
+	After []int64 `json:"after,omitempty"`
+	// PlannedBytes is what the cleanup plan counted it frees: rebuilt just
+	// before it runs, a removal freeing clearly less is refused.
+	PlannedBytes int64 `json:"plannedBytes,omitempty"`
 }
 
 // Form fields the scheduler adds to a queued removal's form when it runs it;
@@ -41,6 +48,8 @@ const (
 	formDryRun    = "_dry_run"
 	formCleanup   = "_cleanup"
 	formAutomatic = "_automatic"
+	formAfter     = "_after"
+	formPlanned   = "_planned_bytes"
 )
 
 // runForm is the form the removal runs with: the one admitted, plus the
@@ -52,6 +61,14 @@ func (command scheduledRemovalCommand) runForm() url.Values {
 	form.Del(formDryRun)
 	form.Del(formCleanup)
 	form.Del(formAutomatic)
+	form.Del(formAfter)
+	form.Del(formPlanned)
+	for _, id := range command.After {
+		form.Add(formAfter, strconv.FormatInt(id, 10))
+	}
+	if command.PlannedBytes > 0 {
+		form.Set(formPlanned, strconv.FormatInt(command.PlannedBytes, 10))
+	}
 	if command.Automatic {
 		form.Set(formAutomatic, "1")
 	}

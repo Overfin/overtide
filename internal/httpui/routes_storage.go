@@ -72,6 +72,11 @@ type storageDeviceJSON struct {
 	Enabled bool             `json:"enabled"`
 	Plan    *storagePlanJSON `json:"plan,omitempty"`
 	PlanErr string           `json:"planError,omitempty"`
+	// AutoRemovalPausedUntil: automatic removal is paused on this disk
+	// until then, for AutoRemovalPauseReason (its last removal didn't free
+	// what it planned). Saving the disk's settings lifts it.
+	AutoRemovalPausedUntil time.Time `json:"autoRemovalPausedUntil,omitzero"`
+	AutoRemovalPauseReason string    `json:"autoRemovalPauseReason,omitempty"`
 }
 
 func deviceJSON(view deviceView, withPlan bool) storageDeviceJSON {
@@ -83,6 +88,9 @@ func deviceJSON(view deviceView, withPlan bool) storageDeviceJSON {
 	}
 	if out.RootLabels == nil {
 		out.RootLabels = []string{}
+	}
+	if view.Pause != nil {
+		out.AutoRemovalPausedUntil, out.AutoRemovalPauseReason = view.Pause.Until, view.Pause.Reason
 	}
 	if device.Available {
 		out.UsableBytes, out.OvertideUsedBytes = device.UsableBytes(), device.OvertideUsedBytes()
@@ -272,7 +280,8 @@ func (server *Server) apiDeviceSettings(w http.ResponseWriter, r *http.Request) 
 }
 
 // apiSetDeviceSettings saves a device's name and thresholds, and whether
-// automatic removal looks at it at all.
+// automatic removal looks at it at all; it lifts automatic removal's pause
+// on the disk.
 func (server *Server) apiSetDeviceSettings(w http.ResponseWriter, r *http.Request) {
 	var in deviceSettingsJSON
 	if err := readJSON(r, &in); err != nil {
@@ -289,6 +298,12 @@ func (server *Server) apiSetDeviceSettings(w http.ResponseWriter, r *http.Reques
 	}
 	if err := server.inv.SetDeviceThreshold(in.Path, in.Name, in.TargetUsagePercent, in.CriticalUsagePercent, in.AutomaticRemovalEnabled, folders); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Saved by the operator: a pause after a removal that freed too little
+	// (freed_space.go) ends.
+	if err := server.liftAutoRemovalPause(in.Path); err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	// Other pages open follow: the Plan page's disks, the plans.

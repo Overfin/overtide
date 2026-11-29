@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/overfin/overtide/internal/cleanup"
 	"github.com/overfin/overtide/internal/inventory"
 	"github.com/overfin/overtide/internal/model"
 	"github.com/overfin/overtide/internal/removal"
@@ -345,7 +346,22 @@ func (server *Server) executeRemovalNowContext(w http.ResponseWriter, r *http.Re
 		http.Error(w, "nothing selected", 400)
 		return
 	}
+	dry := d.Plan.DryRun || r.FormValue(formDryRun) == "1"
 	if r.FormValue(formCleanup) == "1" {
+		if err := server.cleanupGroupDone(r.Form, dry); err != nil {
+			http.Error(w, "Skipped: "+err.Error(), http.StatusConflict)
+			return
+		}
+		if err := cleanupStillFrees(r.Form, d.Plan); err != nil {
+			http.Error(w, "Changed since the plan: "+err.Error(), http.StatusConflict)
+			return
+		}
+		if r.FormValue(formAutomatic) == "1" {
+			if err := server.autoRemovalPausedFor(d.Plan, server.inv.StorageDevices()); err != nil {
+				http.Error(w, "Automatic removal is paused: "+err.Error(), http.StatusConflict)
+				return
+			}
+		}
 		if err := server.cleanupStillEligible(r.Form); err != nil {
 			http.Error(w, "No longer a cleanup candidate: "+err.Error(), http.StatusConflict)
 			return
@@ -355,10 +371,15 @@ func (server *Server) executeRemovalNowContext(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	if kind == "media" {
+		if err := server.libraryFileInUse(ctx, d, dry); err != nil {
+			http.Error(w, "The library's file stays: "+err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	results := []string{}
 	errs := []string{}
 	removedManaged := []model.MediaFileRef{}
-	dry := d.Plan.DryRun || r.FormValue(formDryRun) == "1"
 	d.Plan.DryRun = dry
 	historyID, _ := strconv.ParseInt(r.FormValue("_history_id"), 10, 64)
 	startedPayload, _ := json.Marshal(map[string]any{
@@ -407,6 +428,12 @@ func (server *Server) executeRemovalNowContext(w http.ResponseWriter, r *http.Re
 		auditRemovalError(historyID, operationError)
 	}
 	mutated, mutationUncertain := false, false
+	// The disks it frees space on, read before: after, they must have
+	// gained what it planned (checkFreed).
+	var disks []diskFree
+	if !dry {
+		disks = server.disksBefore(d.Plan, server.inv.StorageDevices())
+	}
 	if !dry {
 		switch kind {
 		case "media":
@@ -598,6 +625,12 @@ func (server *Server) executeRemovalNowContext(w http.ResponseWriter, r *http.Re
 			}
 		}
 	}
+	// Measured only when everything went: a failure explains a shortfall.
+	if !dry && mutated && len(errs) == 0 {
+		for _, line := range server.checkFreed(ctx, disks, d.Plan.RequestedLabel) {
+			recordResult(line)
+		}
+	}
 	if !dry && server.tasks != nil && (mutated || mutationUncertain) {
 		scope := inventory.ReconciliationScope{Full: mutationUncertain}
 		if mutationUncertain {
@@ -659,6 +692,89 @@ func (server *Server) executeRemovalNowContext(w http.ResponseWriter, r *http.Re
 		return
 	}
 	http.Redirect(w, r, "/history", http.StatusSeeOther)
+}
+
+// libraryFileInUse is why a media removal's library files can't go: a
+// torrent (or another owner) not being removed uses one at its very path,
+// as the plan has it or, asked of every qBittorrent client just before, one
+// started since the last refresh. A file goes only when every torrent using
+// it goes: deleted through Radarr or Sonarr, it would go from under that
+// torrent. In dry run the clients aren't asked.
+func (server *Server) libraryFileInUse(ctx context.Context, d removalData, dry bool) error {
+	var paths []string
+	for _, ref := range d.SelectedManaged {
+		path := filepath.Clean(ref.Path)
+		for _, file := range d.Plan.Files {
+			if file.Path == path && !file.Selected {
+				return fmt.Errorf("%s: %s uses it and isn't being removed; remove it too, or leave the file", path, file.Label)
+			}
+		}
+		paths = append(paths, path)
+	}
+	if dry || len(paths) == 0 {
+		return nil
+	}
+	except := map[string]bool{}
+	for _, rt := range d.Related {
+		if rt.Selected {
+			except[torrentRemovalKey(rt.Torrent)] = true
+		}
+	}
+	claimed, err := server.inv.PathsClaimedByTorrents(ctx, paths, except)
+	if err != nil {
+		return fmt.Errorf("qBittorrent couldn't say whether a torrent uses its files: %w", err)
+	}
+	if len(claimed) > 0 {
+		return fmt.Errorf("%s: a torrent not being removed uses it now (added since the last refresh)", claimed[0])
+	}
+	return nil
+}
+
+// plannedShare is the share of what its plan counted a cleanup removal,
+// rebuilt just before it runs, must still free: a little room for sizes
+// read apart, none for a file now used elsewhere.
+const plannedShare = 0.9
+
+// cleanupStillFrees refuses a cleanup removal that, rebuilt now, frees
+// clearly less than its plan counted: one of its files got another
+// hardlink since (a cross-seed tool's), or another torrent uses it.
+// Removed anyway, the title would go and its space stay.
+func cleanupStillFrees(form url.Values, plan removal.RemovalPlan) error {
+	planned, _ := strconv.ParseInt(form.Get(formPlanned), 10, 64)
+	if planned <= 0 || float64(plan.ReclaimableBytes) >= float64(planned)*plannedShare {
+		return nil
+	}
+	return fmt.Errorf("it frees %s now, %s when planned (a new hardlink to its files, a cross-seed, or a torrent using them since); the next plan counts it again",
+		cleanup.Human(uint64(max(plan.ReclaimableBytes, 0))), cleanup.Human(uint64(planned)))
+}
+
+// cleanupGroupDone checks that the removals a cleanup removal goes after,
+// its group's (see queueCleanup), were done: removed, or in dry run
+// rehearsed. When the one carrying the pack failed or was refused, the
+// others are skipped: alone, each would delete its files and free nothing.
+func (server *Server) cleanupGroupDone(form url.Values, dry bool) error {
+	if len(form[formAfter]) == 0 {
+		return nil
+	}
+	database := server.inv.Store()
+	if database == nil {
+		return fmt.Errorf("durable operation history unavailable")
+	}
+	for _, value := range form[formAfter] {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			return fmt.Errorf("it goes with removal %q, which is unknown", value)
+		}
+		event, err := database.HistoryEventByID(id)
+		if err != nil {
+			return fmt.Errorf("it goes with removal %d, which is unknown: %v", id, err)
+		}
+		if event.Status == "success" || (dry && event.Status == "dry_run") {
+			continue
+		}
+		return fmt.Errorf("it goes with %s (removal %d), which wasn't removed (%s): removing it alone would free nothing", event.RequestedLabel, id, event.Status)
+	}
+	return nil
 }
 
 func (server *Server) schedulePostRemovalConsistency(historyID int64) error {

@@ -135,3 +135,25 @@ func TestSharedPathNeedsEveryOwner(t *testing.T) {
 		t.Errorf("both selected: freed %d, kept %v", both.SelectedPathBytes, both.Kept(path))
 	}
 }
+
+// A sparse file (a download not done yet) is counted by its size, but it
+// takes only its blocks on the disk: that's what removing it frees there.
+func TestBuildAllocatedBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(64 << 20); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	plan := Build(TorrentObject, "x", "x", true, []CandidateFile{{Path: path, Selected: true, Owner: TorrentOwner}})
+	if len(plan.DeviceImpacts) != 1 {
+		t.Fatalf("impacts: %+v", plan.DeviceImpacts)
+	}
+	impact := plan.DeviceImpacts[0]
+	if impact.Bytes != 64<<20 || impact.AllocatedBytes >= impact.Bytes {
+		t.Errorf("impact: %+v", impact)
+	}
+}

@@ -196,12 +196,13 @@ func shownActions(actions []cleanup.Action, shown []string) (kept []cleanup.Acti
 	return kept, len(wanted) - len(kept)
 }
 
-// cleanActions queues every given plan row (see queueCleanup) and returns
-// one error per row that couldn't be queued.
+// cleanActions queues every given plan row, the rows going together as one
+// group (see queueCleanup), and returns one error per group that couldn't
+// be queued.
 func (server *Server) cleanActions(actions []cleanup.Action, cfg config.Config) []string {
 	var errs []string
-	for _, action := range actions {
-		if err := server.queueCleanup(action, cfg, "Manual cleanup: "); err != nil {
+	for _, group := range removalGroups(actions) {
+		if err := server.queueCleanup(group, cfg, "Manual cleanup: "); err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
