@@ -646,6 +646,17 @@ func (service *Service) TorrentPathsClaimedByOthers(ctx context.Context, svcID s
 	if _, err := service.qbittorrentClient(svcID); err != nil {
 		return nil, err
 	}
+	keys := map[string]bool{}
+	for hash := range except {
+		keys[model.TorrentKey(svcID, hash)] = true
+	}
+	return service.PathsClaimedByTorrents(ctx, paths, keys)
+}
+
+// PathsClaimedByTorrents returns which of paths a torrent uses now, asked
+// of every qBittorrent client, but the torrents in except (TorrentKeys:
+// client and hash). When one can't say, it fails.
+func (service *Service) PathsClaimedByTorrents(ctx context.Context, paths []string, except map[string]bool) ([]string, error) {
 	service.mu.RLock()
 	instances := service.cfg.ServicesOfType("qbittorrent")
 	clients := service.qb
@@ -658,8 +669,10 @@ func (service *Service) TorrentPathsClaimedByOthers(ctx context.Context, svcID s
 			return nil, fmt.Errorf("no qbittorrent client for service %q", svc.ID)
 		}
 		skip := map[string]bool{}
-		if svc.ID == svcID {
-			skip = except
+		for key := range except {
+			if id, hash, found := strings.Cut(key, "|"); found && id == strings.ToLower(strings.TrimSpace(svc.ID)) {
+				skip[hash] = true
+			}
 		}
 		claimed, err := client.WithContext(ctx).ClaimedByOthers(paths, skip)
 		if err != nil {

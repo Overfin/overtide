@@ -395,7 +395,7 @@ func TestCleanupRecordsTheTitlesValue(t *testing.T) {
 	}
 	server := &Server{inv: inv, tasks: manager}
 	action := cleanup.Action{Kind: cleanup.StandaloneMedia, Value: 33, Media: model.Media{Type: model.Movie, SourceID: 1, Title: "Test Movie"}}
-	_ = server.queueCleanup(action, inv.Config(), "Manual cleanup: ")
+	_ = server.queueCleanup([]cleanup.Action{action}, inv.Config(), "Manual cleanup: ")
 	events, err := inv.Store().HistoryEvents(10)
 	if err != nil || len(events) != 1 || events[0].PlanValue != 33 {
 		t.Fatalf("history: %+v, %v", events, err)

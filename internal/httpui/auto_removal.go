@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -80,6 +81,12 @@ func (server *Server) runAutoRemovalEvaluation(ctx context.Context) error {
 		if !cfg.AutomaticRemovalEnabledFor(device.RepresentativePath) {
 			continue
 		}
+		// Its last removal didn't free what it planned: the next would
+		// free nothing either (checkFreed).
+		if pause, paused := server.autoRemovalPause(device.RepresentativePath); paused {
+			log.Printf("[auto-removal] skipped %s: paused until %s, %s", device.RepresentativePath, pause.Until.Local().Format("Mon 2 Jan 15:04"), pause.Reason)
+			continue
+		}
 		target, critical := cfg.ThresholdsFor(device.RepresentativePath)
 		// Titles someone wants wait a last watch first (holdDepartures).
 		// What it may not touch doesn't count toward what it has to free:
@@ -94,9 +101,9 @@ func (server *Server) runAutoRemovalEvaluation(ctx context.Context) error {
 		// Never a title Overfin wasn't asked about, or said to keep a
 		// while, nor one going together with such a title: the next cycle
 		// goes on.
-		for _, group := range wholeGroups(take(plan), func(a cleanup.Action) bool { return cleared[cleanup.ActionKey(a)] }) {
+		for _, group := range removalGroups(wholeGroups(take(plan), func(a cleanup.Action) bool { return cleared[cleanup.ActionKey(a)] })) {
 			if err := server.queueCleanup(group, cfg, automaticCause); err != nil {
-				log.Printf("[auto-removal] skipped action kind=%s: %v", group.Kind, err)
+				log.Printf("[auto-removal] skipped %s: %v", groupLabel(group), err)
 			}
 		}
 	}
@@ -442,13 +449,59 @@ func (server *Server) formForAction(action cleanup.Action) (url.Values, error) {
 	return form, nil
 }
 
-// queueCleanup queues the removals of one cleanup plan row: one removal,
-// or one per torrent for a cross-seed group. Every removal is admitted
-// before any is queued, so a group goes whole or not at all. They go
-// through the same admission, history and scheduler as a removal from the
-// browser, and are checked again just before running (cleanupStillEligible).
-// cause tells automatic and manual cleanup apart in history and tasks.
-func (server *Server) queueCleanup(row cleanup.Action, cfg config.Config, cause string) error {
+// removalGroups splits a plan's actions into the groups that go together
+// (Together: the seasons or titles one pack backs), each in the plan's
+// order, a lone action a group of its own. In a group, the actions that
+// carry a torrent come first: the pack goes with the first, so the others
+// free their files only once it's gone.
+func removalGroups(actions []cleanup.Action) [][]cleanup.Action {
+	var groups [][]cleanup.Action
+	index := map[string]int{}
+	for _, action := range actions {
+		g, found := index[cleanup.ActionKey(action)]
+		if !found {
+			g = len(groups)
+			groups = append(groups, nil)
+			index[cleanup.ActionKey(action)] = g
+			for _, other := range action.Together {
+				index[other] = g
+			}
+		}
+		groups[g] = append(groups[g], action)
+	}
+	for _, group := range groups {
+		sort.SliceStable(group, func(i, j int) bool { return len(group[i].Torrents) > 0 && len(group[j].Torrents) == 0 })
+	}
+	return groups
+}
+
+// groupLabel names a group of actions in the log: its titles.
+func groupLabel(group []cleanup.Action) string {
+	var names []string
+	for _, action := range group {
+		name := action.Media.Title
+		if action.Season != nil {
+			name = fmt.Sprintf("%s season %d", name, action.Season.Number)
+		}
+		if action.Kind == cleanup.StandaloneTorrent && len(action.Torrents) > 0 {
+			name = action.Torrents[0].Name
+		}
+		names = append(names, name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// queueCleanup queues the removals of one group of cleanup plan rows (see
+// removalGroups): one removal a row, a cross-seed group of torrents being
+// one row. Every removal is admitted before any is queued, so a group goes
+// whole or not at all. Each removal after the first runs only once those
+// before it in the group were done: when the one carrying a season pack
+// fails or is refused, the other seasons stay, as removing them would
+// free nothing while the pack holds their files. They go through the same
+// admission, history and scheduler as a removal from the browser, and are
+// checked again just before running (cleanupStillEligible). cause tells
+// automatic and manual cleanup apart in history and tasks.
+func (server *Server) queueCleanup(group []cleanup.Action, cfg config.Config, cause string) error {
 	database := server.inv.Store()
 	if database == nil {
 		return fmt.Errorf("durable operation history unavailable")
@@ -456,11 +509,10 @@ func (server *Server) queueCleanup(row cleanup.Action, cfg config.Config, cause 
 	type admitted struct {
 		form       url.Values
 		descriptor removalAdmission
+		row        cleanup.Action
 	}
 	var removals []admitted
-	// A group of torrents sharing files is one removal: removed one at a
-	// time, each would keep the files the next one still uses.
-	for _, action := range []cleanup.Action{row} {
+	for _, action := range group {
 		form, err := server.formForAction(action)
 		if err != nil {
 			return err
@@ -476,39 +528,44 @@ func (server *Server) queueCleanup(row cleanup.Action, cfg config.Config, cause 
 		if err != nil {
 			return fmt.Errorf("admission rejected (the plan may have changed): %w", err)
 		}
-		removals = append(removals, admitted{form, descriptor})
+		removals = append(removals, admitted{form, descriptor, action})
 	}
+	var before []int64
 	for _, removal := range removals {
 		value := 0.0
-		if row.Kind != cleanup.StandaloneTorrent {
-			value = row.Value
+		if removal.row.Kind != cleanup.StandaloneTorrent {
+			value = removal.row.Value
 		}
-		if err := server.queueRemoval(database, removal.form, removal.descriptor, cause, value); err != nil {
+		command := scheduledRemovalCommand{Form: cloneForm(removal.form), DryRun: removal.descriptor.DryRun, Cleanup: true, Automatic: cause == automaticCause,
+			After: append([]int64(nil), before...), PlannedBytes: removal.row.ReclaimableBytes}
+		id, err := server.queueRemoval(database, command, removal.descriptor, cause, value)
+		if err != nil {
 			return err
 		}
+		before = append(before, id)
 	}
 	return nil
 }
 
 // queueRemoval records an admitted removal in history, then schedules it.
 // value is the removed title's, for the removal line (store.RemovalLine).
-func (server *Server) queueRemoval(database *store.Store, form url.Values, descriptor removalAdmission, cause string, value float64) error {
-	command := scheduledRemovalCommand{Form: cloneForm(form), DryRun: descriptor.DryRun, Cleanup: true, Automatic: cause == automaticCause}
+// It answers the removal's history id.
+func (server *Server) queueRemoval(database *store.Store, command scheduledRemovalCommand, descriptor removalAdmission, cause string, value float64) (int64, error) {
 	queuedPayload, err := json.Marshal(queuedRemovalPayload{Command: command})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	historyID, err := database.SaveHistoryEvent(store.HistoryEvent{EventType: "removal", Status: "queued", DryRun: descriptor.DryRun, RequestedKind: string(descriptor.Kind), RequestedKey: descriptor.Key, RequestedLabel: descriptor.Label, ServiceName: descriptor.ServiceName, Payload: queuedPayload, PlanValue: value})
 	if err != nil {
-		return fmt.Errorf("record operation before scheduling: %w", err)
+		return 0, fmt.Errorf("record operation before scheduling: %w", err)
 	}
 	command.HistoryID = historyID
 	payload, err := json.Marshal(command)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	_, err = server.tasks.Submit(tasks.Request{TaskID: removalTaskID, Kind: tasks.TriggerEvent, Priority: tasks.PriorityMutation, Durable: true, CoalescingKey: fmt.Sprintf("operation:%d", historyID), Cause: cause + descriptor.Label, Payload: payload})
-	return err
+	return historyID, err
 }
 
 // shareFolders are a disk's root folders sharing its space, for its

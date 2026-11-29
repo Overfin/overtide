@@ -136,6 +136,13 @@ Words used below:
     again, and makes no plan when that fails. Without Overfin, plans propose
     nothing. A removal queued by automatic mode doesn't run if the mode was
     turned off since.
+    - After each removal, Overtide reads the disk's free space again (and
+      once more 10 seconds later). When it didn't grow by half of what the
+      removal planned (a snapshot, a recycle bin or a file held open keeps
+      the space), automatic removal pauses on that disk for 24 hours, or
+      until the operator saves the disk's settings; the Storage page says
+      so, and removals it queued there don't run meanwhile. Removals
+      freeing less than 1 GiB on a disk aren't measured.
 22. A plan never includes:
     - a title Overfin hasn't scored;
     - a kept title (the Kept list, or the `overtide-keep` tag, asked of
@@ -159,6 +166,10 @@ Words used below:
     the group back, and when a client can't say, the torrent and its files
     stay. A torrent whose files all stay anyway (another torrent uses
     them) goes without them, nobody asked.
+    A library file goes the same way: when a torrent not being removed
+    uses it at its very path (as the plan knows, or as any qBittorrent
+    client says just before), it stays and its removal is refused, by hand
+    too.
     Automatic removal takes such a group only when every torrent in it met
     its seeding time and ratio.
     - Exception: by hand, one torrent of a group can be removed alone; its
@@ -169,6 +180,12 @@ Words used below:
     another torrent, and its files are kept with it. A removal queued
     before torrents had their client in it names a bare hash; it runs only
     when a single client has that hash, and is refused otherwise.
+    A removal from a cleanup plan that, rebuilt, frees less than 90% of
+    what its plan counted (a new hardlink to its files, a cross-seed, a
+    torrent using them since) is refused. Titles or seasons a pack backs
+    together are queued as one group, the one carrying the pack first:
+    each runs only once those before it were removed, and is refused
+    otherwise.
     - Exception: "Forget missing torrents" takes torrents whose files are
       gone out of qBittorrent; it deletes no file and records nothing in
       History. It takes only the torrents its window listed, by client

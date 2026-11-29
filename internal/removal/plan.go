@@ -52,6 +52,10 @@ type FileState struct {
 type DeviceImpact struct {
 	Device uint64 `json:"device"`
 	Bytes  int64  `json:"bytes"`
+	// AllocatedBytes is what those files take on the disk (their blocks):
+	// less than Bytes for a sparse file (a download not done yet) or a
+	// compressed one, and what the disk's free space grows by.
+	AllocatedBytes int64 `json:"allocatedBytes,omitempty"`
 }
 
 type RemovalPlan struct {
@@ -73,6 +77,7 @@ type physicalFileIdentity struct {
 
 type physicalFileGroup struct {
 	sizeBytes     int64
+	allocated     int64
 	linkCount     uint64
 	identityKnown bool
 	knownPaths    map[string]bool
@@ -146,6 +151,7 @@ func Build(kind ObjectKind, key, label string, dryRun bool, candidates []Candida
 		if physicalFile == nil {
 			physicalFile = &physicalFileGroup{
 				sizeBytes:     fileState.SizeBytes,
+				allocated:     stat.Blocks * 512,
 				linkCount:     fileState.Links,
 				identityKnown: true,
 				knownPaths:    make(map[string]bool),
@@ -167,6 +173,7 @@ func Build(kind ObjectKind, key, label string, dryRun bool, candidates []Candida
 	// its final filesystem link. Selecting only some paths to a File contributes
 	// zero bytes.
 	bytesRemovedByDevice := make(map[uint64]int64)
+	allocatedByDevice := make(map[uint64]int64)
 	missingHardlinks := false
 
 	for identity, physicalFile := range physicalFiles {
@@ -184,6 +191,7 @@ func Build(kind ObjectKind, key, label string, dryRun bool, candidates []Candida
 		plan.SelectedPathBytes += physicalFile.sizeBytes
 		plan.ReclaimableBytes += physicalFile.sizeBytes
 		bytesRemovedByDevice[identity.device] += physicalFile.sizeBytes
+		allocatedByDevice[identity.device] += physicalFile.allocated
 	}
 
 	if missingHardlinks {
@@ -191,7 +199,7 @@ func Build(kind ObjectKind, key, label string, dryRun bool, candidates []Candida
 	}
 
 	for device, bytes := range bytesRemovedByDevice {
-		plan.DeviceImpacts = append(plan.DeviceImpacts, DeviceImpact{Device: device, Bytes: bytes})
+		plan.DeviceImpacts = append(plan.DeviceImpacts, DeviceImpact{Device: device, Bytes: bytes, AllocatedBytes: allocatedByDevice[device]})
 	}
 	sort.Slice(plan.DeviceImpacts, func(left, right int) bool {
 		return plan.DeviceImpacts[left].Device < plan.DeviceImpacts[right].Device

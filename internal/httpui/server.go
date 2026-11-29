@@ -52,6 +52,11 @@ type Server struct {
 	// name (see setupNeedsCode); it's printed in the log.
 	setupMu   sync.Mutex
 	setupCode string
+	// freeSpace reads a disk's free bytes after a removal, and freedRecheck
+	// is how long it waits to read them again (freed_space.go); nil and
+	// zero are the disk's own and freedRecheckDelay. Tests set them.
+	freeSpace    func(path string) (uint64, error)
+	freedRecheck time.Duration
 }
 
 func New(inventoryService *inventory.Service, taskManager *tasks.Manager) (*Server, error) {
@@ -194,7 +199,12 @@ func (server *Server) deviceViews(items []model.Media, torrents []model.Torrent,
 		if enabled && planErr == nil && p.Available && p.NeedBytes > 0 && !server.overfinConfigured() {
 			p.Message = noOverfinMessage
 		}
-		views = append(views, deviceView{Storage: device, Plan: p, PlanErr: planErr, Name: cfg.DeviceName(device.RepresentativePath), Enabled: enabled})
+		view := deviceView{Storage: device, Plan: p, PlanErr: planErr, Name: cfg.DeviceName(device.RepresentativePath), Enabled: enabled}
+		if pause, paused := server.autoRemovalPause(device.RepresentativePath); paused && enabled {
+			view.Pause = &pause
+			view.Plan.Message = pauseMessage(pause)
+		}
+		views = append(views, view)
 	}
 	return views
 }
@@ -225,6 +235,9 @@ type deviceView struct {
 	// AutomaticRemovalDisabled) — Plan is a bare, never-built zero plan in
 	// that case, not a real evaluation.
 	Enabled bool
+	// Pause is automatic removal's pause on this device, while it lasts
+	// (freed_space.go): its plan's message says so.
+	Pause *autoRemovalPauseState
 }
 
 func queryInt(r *http.Request, key string, fallback int) int {
