@@ -14,12 +14,12 @@ import (
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/protection"
 	"github.com/overfin/overtide/internal/services/overfin"
 	"github.com/overfin/overtide/internal/services/prowlarr"
 	"github.com/overfin/overtide/internal/services/radarr"
 	"github.com/overfin/overtide/internal/services/sonarr"
 	"github.com/overfin/overtide/internal/torrentdriver"
-	"github.com/overfin/overtide/internal/valuation"
 )
 
 // AddService is the first slice of live config editing: validate a new
@@ -502,15 +502,15 @@ func mediaName(m model.Media) string {
 	return m.Title
 }
 
-// revalue applies valuation again to what's in memory, after the operator
+// revalue applies protections again to what's in memory, after the operator
 // changed what's kept or a protection setting: it takes effect at once,
 // not at the next inventory refresh.
 func (service *Service) revalue() {
 	service.mu.Lock()
 	items, torrents := cloneMedia(service.items), cloneTorrents(service.torrents)
-	valuation.ApplyTorrentProtections(torrents, service.cfg, time.Now())
+	protection.ApplyTorrentProtections(torrents, service.cfg, time.Now())
 	projectTorrentRelations(items, torrents)
-	valuation.ApplyMedia(items, service.cfg)
+	protection.ApplyMedia(items, service.cfg)
 	service.items, service.torrents = items, torrents
 	service.mu.Unlock()
 	service.publishChange()
@@ -636,7 +636,7 @@ func (service *Service) deactivateClientLocked(svc config.Service) {
 			for i := range items {
 				items[i].OverfinScore, items[i].OverfinSeasonScores, items[i].OverfinEnrichedAt = nil, nil, time.Time{}
 			}
-			valuation.ApplyMedia(items, service.cfg) // without Overfin already
+			protection.ApplyMedia(items, service.cfg) // without Overfin already
 			service.items = items
 		}
 		service.reliability.Overfin = "not configured"

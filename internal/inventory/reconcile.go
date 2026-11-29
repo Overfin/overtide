@@ -16,12 +16,12 @@ import (
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/protection"
 	"github.com/overfin/overtide/internal/services/overfin"
 	"github.com/overfin/overtide/internal/services/radarr"
 	"github.com/overfin/overtide/internal/services/sonarr"
 	"github.com/overfin/overtide/internal/tasks"
 	"github.com/overfin/overtide/internal/torrentdriver"
-	"github.com/overfin/overtide/internal/valuation"
 )
 
 func (service *Service) ValidateBaseServices(ctx context.Context) error {
@@ -685,8 +685,8 @@ func (service *Service) reconcileFiles(ctx context.Context) error {
 	applySeasonFileEstimates(mc, files, mediaRefs)
 	applySeasonBundleEstimates(mc, tc, files, mediaRefs, torrentRefs)
 	projectTorrentRelations(mc, tc)
-	valuation.ApplyTorrentProtections(tc, cfg, time.Now())
-	valuation.ApplyMedia(mc, cfg)
+	protection.ApplyTorrentProtections(tc, cfg, time.Now())
+	protection.ApplyMedia(mc, cfg)
 	metrics["relationships"] = time.Since(relationshipsStarted).Round(time.Millisecond)
 	stageStarted = time.Now()
 	// publishMu serializes this generation-check-then-write sequence against

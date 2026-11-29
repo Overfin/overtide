@@ -1,4 +1,8 @@
-package valuation
+// Package protection says what may be removed: each title's protections
+// (kept, just added, not scored by Overfin) and each torrent's. Titles carry
+// Overfin's score as it comes (their Retention Value), for the cleanup
+// order; Overtide values nothing itself and stores nothing of it.
+package protection
 
 import (
 	"fmt"

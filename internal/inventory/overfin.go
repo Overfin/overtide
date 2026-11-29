@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/overfin/overtide/internal/model"
-	"github.com/overfin/overtide/internal/valuation"
+	"github.com/overfin/overtide/internal/protection"
 )
 
 // RefreshOverfin reads Overfin's scores for what the libraries have. It
@@ -47,7 +47,7 @@ func (service *Service) RefreshOverfin(ctx context.Context) error {
 	defer service.mu.Unlock()
 	items := cloneMedia(service.items)
 	mergeOverfinFacts(items, base)
-	valuation.ApplyMedia(items, service.cfg)
+	protection.ApplyMedia(items, service.cfg)
 	if service.db != nil {
 		if err := service.db.PublishEnrichment("overfin", service.generation, items); err != nil {
 			service.reliability.Overfin = "stale"

@@ -239,7 +239,7 @@ A service type exists only when Overtide has a defined adapter for it.
 Configuration cannot create a generic service merely by supplying a URL or
 filesystem root. The currently defined types are Radarr, Sonarr, qBittorrent,
 Overfin and Prowlarr (one; only its health is shown). Overfin's scores
-are the Retention Value (internal/valuation, applyOverfinValue), and their
+are the Retention Value (internal/protection, applyOverfinValue), and their
 reliability gates automatic planning.
 
 Clients and drivers: internal/services/* are the apps' APIs as they are

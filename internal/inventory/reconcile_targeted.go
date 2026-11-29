@@ -13,11 +13,11 @@ import (
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/protection"
 	"github.com/overfin/overtide/internal/services/radarr"
 	"github.com/overfin/overtide/internal/services/sonarr"
 	"github.com/overfin/overtide/internal/store"
 	"github.com/overfin/overtide/internal/tasks"
-	"github.com/overfin/overtide/internal/valuation"
 )
 
 func (service *Service) promoteTargeted(ctx context.Context, reason string) error {
@@ -283,8 +283,8 @@ func (service *Service) reconcileTargeted(ctx context.Context) error {
 	applySeasonFileEstimates(mc, files, mediaRefs)
 	applySeasonBundleEstimates(mc, tc, files, mediaRefs, torrentRefs)
 	projectTorrentRelations(mc, tc)
-	valuation.ApplyTorrentProtections(tc, cfg, time.Now())
-	valuation.ApplyMedia(mc, cfg)
+	protection.ApplyTorrentProtections(tc, cfg, time.Now())
+	protection.ApplyMedia(mc, cfg)
 
 	stageStarted = time.Now()
 	// publishMu serializes this generation-check-then-write sequence against

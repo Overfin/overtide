@@ -1,4 +1,4 @@
-package valuation
+package protection
 
 import (
 	"github.com/overfin/overtide/internal/config"

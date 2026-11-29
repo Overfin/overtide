@@ -15,6 +15,7 @@ import (
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/protection"
 	"github.com/overfin/overtide/internal/services/arr"
 	"github.com/overfin/overtide/internal/services/overfin"
 	"github.com/overfin/overtide/internal/services/prowlarr"
@@ -22,7 +23,6 @@ import (
 	"github.com/overfin/overtide/internal/services/sonarr"
 	"github.com/overfin/overtide/internal/store"
 	"github.com/overfin/overtide/internal/torrentdriver"
-	"github.com/overfin/overtide/internal/valuation"
 )
 
 type ServiceStatus struct {
@@ -159,7 +159,7 @@ func New(configuration config.Config, database *store.Store) *Service {
 			}
 			// Protections aren't stored: without this, a torrent from the
 			// cache would look removable until the first refresh.
-			valuation.ApplyTorrentProtections(service.torrents, service.cfg, time.Now())
+			protection.ApplyTorrentProtections(service.torrents, service.cfg, time.Now())
 		} else {
 			log.Printf("[inventory] load cached torrents: %v", err)
 		}
@@ -203,7 +203,7 @@ func New(configuration config.Config, database *store.Store) *Service {
 			applyTorrentFileEstimates(service.torrents, files, torrentRefs)
 			applyTorrentMediaHardlinks(service.torrents, service.items, files, mediaRefs, torrentRefs)
 			projectTorrentRelations(service.items, service.torrents)
-			valuation.ApplyMedia(service.items, service.cfg)
+			protection.ApplyMedia(service.items, service.cfg)
 		} else {
 			log.Printf("[inventory] load cached File topology: %v", err)
 		}
@@ -221,7 +221,7 @@ func New(configuration config.Config, database *store.Store) *Service {
 				service.items[mediaIndex].Torrents[torrentIndex].AssociationStatus = model.NormalizeTorrentStatus(service.items[mediaIndex].Torrents[torrentIndex].AssociationStatus)
 			}
 		}
-		valuation.ApplyMedia(service.items, service.cfg)
+		protection.ApplyMedia(service.items, service.cfg)
 		service.generation = 1
 		service.baseFingerprint = inventoryFingerprint(service.items, service.torrents)
 		service.hasBaseFingerprint = true

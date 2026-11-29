@@ -11,10 +11,10 @@ import (
 
 	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/protection"
 	"github.com/overfin/overtide/internal/services/radarr"
 	"github.com/overfin/overtide/internal/services/sonarr"
 	"github.com/overfin/overtide/internal/store"
-	"github.com/overfin/overtide/internal/valuation"
 )
 
 func parseCursor(v string) time.Time {
@@ -481,8 +481,8 @@ func (service *Service) Refresh(ctx context.Context) error {
 	}
 	// Published below before the relationships are worked out: what's kept,
 	// protected or not allowed to go must already show.
-	valuation.ApplyTorrentProtections(baseTorrents, runCfg, time.Now())
-	valuation.ApplyMedia(all, runCfg)
+	protection.ApplyTorrentProtections(baseTorrents, runCfg, time.Now())
+	protection.ApplyMedia(all, runCfg)
 
 	service.mu.Lock()
 	if topology != nil && service.fileTopologyVersion != startTopologyVersion {
@@ -558,7 +558,7 @@ func (service *Service) Refresh(ctx context.Context) error {
 		rids, sids, provenance, he = service.syncImportHistory(ctx, titles)
 	}()
 
-	valuation.ApplyMedia(all, runCfg)
+	protection.ApplyMedia(all, runCfg)
 	service.mu.Lock()
 	service.items = cloneMedia(all)
 	service.updated = time.Now()
@@ -578,7 +578,7 @@ func (service *Service) Refresh(ctx context.Context) error {
 		applyMediaFileEstimates(all, files, mediaFileRefs)
 		attachSeasons(all, mediaFileRefs, files)
 		applySeasonFileEstimates(all, files, mediaFileRefs)
-		valuation.ApplyMedia(all, cfg)
+		protection.ApplyMedia(all, cfg)
 		if service.db != nil {
 			service.publishMu.Lock()
 			err := service.db.PublishInventory(generation, nil, nil, all)
@@ -589,7 +589,7 @@ func (service *Service) Refresh(ctx context.Context) error {
 		}
 		service.mu.Lock()
 		preserveOverfinFacts(all, service.items)
-		valuation.ApplyMedia(all, service.cfg)
+		protection.ApplyMedia(all, service.cfg)
 		service.items = cloneMedia(all)
 		service.torrents = nil
 		service.reliability.Valuation = service.reliability.valuationReady()
@@ -716,7 +716,7 @@ func (service *Service) Refresh(ctx context.Context) error {
 	attachSeasons(all, mediaFileRefs, files)
 	applySeasonFileEstimates(all, files, mediaFileRefs)
 	applySeasonBundleEstimates(all, torrentList, files, mediaFileRefs, torrentFileRefs)
-	valuation.ApplyTorrentProtections(torrentList, runCfg, time.Now())
+	protection.ApplyTorrentProtections(torrentList, runCfg, time.Now())
 	service.setStageTiming("relationships", relationshipsStarted)
 
 	sort.SliceStable(torrentList, func(i, j int) bool {
@@ -726,7 +726,7 @@ func (service *Service) Refresh(ctx context.Context) error {
 		return strings.ToLower(torrentList[i].Name) < strings.ToLower(torrentList[j].Name)
 	})
 	projectTorrentRelations(all, torrentList)
-	valuation.ApplyMedia(all, service.cfg)
+	protection.ApplyMedia(all, service.cfg)
 	service.mu.Lock()
 	// Re-merge the newest topology while holding the generation lock. A file
 	// reconciliation may have completed after the earlier snapshot was read;
@@ -743,8 +743,8 @@ func (service *Service) Refresh(ctx context.Context) error {
 	applySeasonFileEstimates(all, service.files, service.mediaFileRefs)
 	applySeasonBundleEstimates(all, torrentList, service.files, service.mediaFileRefs, service.torrentFileRefs)
 	projectTorrentRelations(all, torrentList)
-	valuation.ApplyTorrentProtections(torrentList, service.cfg, time.Now())
-	valuation.ApplyMedia(all, service.cfg)
+	protection.ApplyTorrentProtections(torrentList, service.cfg, time.Now())
+	protection.ApplyMedia(all, service.cfg)
 	// setStageTiming locks service.mu itself, and it is already held here.
 	service.stageTimings["relationships merge"] = time.Since(relationshipsMergeStarted)
 	generation := service.generation
