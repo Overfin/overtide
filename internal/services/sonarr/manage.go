@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// Title is a series: its folder and size, its tags, whether Sonarr looks
-// for it, and when it was added.
+// Title is a series: its folder and size, its tags, and when it was added.
 type Title struct {
 	ID     int    `json:"id"`
 	Title  string `json:"title"`
@@ -24,18 +23,7 @@ type Title struct {
 	// SeriesType is standard, daily or anime.
 	SeriesType string    `json:"seriesType"`
 	Tags       []int     `json:"tags"`
-	Monitored  bool      `json:"monitored"`
 	Added      time.Time `json:"added"`
-	// MonitorNewItems is "all" when Sonarr monitors new seasons itself.
-	MonitorNewItems string `json:"monitorNewItems"`
-	Seasons         []struct {
-		SeasonNumber int  `json:"seasonNumber"`
-		Monitored    bool `json:"monitored"`
-		Statistics   struct {
-			EpisodeFileCount  int `json:"episodeFileCount"`
-			TotalEpisodeCount int `json:"totalEpisodeCount"`
-		} `json:"statistics"`
-	} `json:"seasons"`
 }
 
 // Titles returns every series in Sonarr.
