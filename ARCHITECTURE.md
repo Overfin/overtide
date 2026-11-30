@@ -15,7 +15,8 @@ separate app, Overswell, until 2026-11: Radarr and Sonarr fetch them.
 Overtide was built from Stewarr 0.5.0, a standalone coordination layer for
 the *arr stack, and keeps its model: file and storage management first,
 facts kept apart from interpretations, every action through the service
-that owns it. Overtide should not duplicate Overfin, Radarr, Sonarr,
+that owns it (one exception: the files only a removed torrent used, when it
+shares others, which qBittorrent can't delete alone; see ROADMAP.md). Overtide should not duplicate Overfin, Radarr, Sonarr,
 qBittorrent, Lidarr, Readarr or storage systems.
 
 Core principles:
