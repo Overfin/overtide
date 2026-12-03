@@ -30,7 +30,7 @@ is valued the same way whether it's on the server or not. Overfin gives
 values and counts per title, never who wanted or watched what. Size, physical
 identity, torrents and resource limits are Overtide's alone. The
 current state, and the steps from it, are in [`ROADMAP.md`](ROADMAP.md),
-"The design" and "Building it". Overtide no longer reads Jellyfin, Seerr, TMDB or IMDb:
+"The design" and "Building it". Overtide reads no media server, Seerr, TMDB or IMDb:
 a title's value is Overfin's score, unchanged.
 
 Inventory generations distinguish authoritative base facts from enrichment. Radarr, Sonarr and qBittorrent establish their own mutation ownership. Overfin contributes title scores without joining Overtide's filesystem namespace. Cached or partially enriched generations may be displayed, but they are explicitly valuation-unreliable and cannot produce automatic cleanup candidates. A failed service disables only capabilities depending on it and never expands another service's authority.

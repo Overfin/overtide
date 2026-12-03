@@ -64,7 +64,7 @@ Radarr's and Sonarr's own import stays on. What they blocked in their queues (a 
 
 - **Series.** The download's own files, as the torrent client lists them (never another download's in a folder of the same name), are told apart by their titles, their numbers when nothing else can be meant by them, an anime's absolute numbers, their lengths against the episodes' (a file of two 11-minute segments), and TMDB's other orders, through Overfin. A file is imported through Sonarr's manual import only when one answer fits, and only to episodes without their file.
 - **Films.** The download's one video file goes to the film Radarr grabbed it for, if the film has none.
-- **Double episodes.** Once an hour, an aired episode without a file whose previous episode's file holds both ("S04E01 & 2", "S01E01-02", "S01E01E02", by its name in the torrent it came from) has that torrent's file imported again with all its episodes: Sonarr replaces the old file and names the new one for both, as Jellyfin reads them.
+- **Double episodes.** Once an hour, an aired episode without a file whose previous episode's file holds both ("S04E01 & 2", "S01E01-02", "S01E01E02", by its name in the torrent it came from) has that torrent's file imported again with all its episodes: Sonarr replaces the old file and names the new one for both, as Overfin reads them.
 - **What's left waits** on the Adding page, each file with why: Choose episodes (or the film), or Ignore. A download with nothing left to import leaves the queue; its files stay in the torrent client, seeding.
 
 Connect Overfin for TMDB's side of this: Overtide has no TMDB token of its own. Without it, only titles in the files' names settle them.
