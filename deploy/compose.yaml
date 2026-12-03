@@ -15,6 +15,10 @@ services:
     build: ..
     restart: unless-stopped
     read_only: true
+    # SQLite's temporary files: with the root read-only, a big operation
+    # has nowhere else to write them (disk I/O error 6410).
+    tmpfs:
+      - /tmp:size=1g
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # The user that owns your media, so Overtide may remove what you let it.
