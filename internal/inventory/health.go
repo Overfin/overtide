@@ -89,7 +89,7 @@ func (service *Service) healthOf(ctx context.Context, cfg config.Config, svc con
 				problems = append(problems, x.Message)
 			}
 			// A file of two episodes (cartoon segments) is imported as both:
-			// its name must say both, as Jellyfin reads them.
+			// its name must say both, as Overfin reads them.
 			if style, serr := client.WithContext(ctx).MultiEpisodeStyle(); e == nil && serr == nil && !sonarr.ReadableMultiEpisode(style) {
 				problems = append(problems, "Multi-episode style: choose Prefixed Range (Settings, Media Management, Episode Naming), so a file holding two episodes is read as both")
 			}

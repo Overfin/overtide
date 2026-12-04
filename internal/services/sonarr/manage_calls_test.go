@@ -94,9 +94,9 @@ func (f *fakeSonarr) seasonMonitored(n int) any {
 	return nil
 }
 
-// Which naming styles Jellyfin reads.
+// Which naming styles Overfin reads as several episodes.
 func TestNaming(t *testing.T) {
-	for style, readable := range map[int]bool{0: false, 1: false, 2: true, 3: true, 4: false, 5: true} {
+	for style, readable := range map[int]bool{0: true, 1: false, 2: false, 3: true, 4: true, 5: true} {
 		if ReadableMultiEpisode(style) != readable {
 			t.Errorf("style %d: %v", style, !readable)
 		}

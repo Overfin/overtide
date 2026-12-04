@@ -35,7 +35,7 @@ func fakeService(t *testing.T, routes map[string]string) string {
 
 // Each service's state as it says it: running with nothing failing;
 // warnings with its own failing checks (info-level ones aren't problems);
-// Sonarr's multi-episode style that Jellyfin can't read, said as one; a
+// Sonarr's multi-episode style that Overfin can't read, said as one; a
 // qBittorrent firewalled or disconnected; an Overfin too old to say its
 // version, running all the same; one that doesn't answer, down; one
 // not set up (no URL) not asked.
@@ -47,7 +47,7 @@ func TestCheckHealth(t *testing.T) {
 	sonarr := fakeService(t, map[string]string{
 		"/api/v3/system/status": `{"version":"4.0.15"}`,
 		"/api/v3/health":        `[]`,
-		"/api/v3/config/naming": `{"multiEpisodeStyle":0}`,
+		"/api/v3/config/naming": `{"multiEpisodeStyle":2}`,
 	})
 	sonarrOK := fakeService(t, map[string]string{
 		"/api/v3/system/status": `{"version":"4.0.15"}`,

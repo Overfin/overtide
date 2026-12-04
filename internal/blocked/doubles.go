@@ -22,7 +22,7 @@ import (
 // missing: an aired episode without a file whose previous episode's file,
 // by its name in the torrent it came from, holds both. That torrent's
 // file is imported again with all its episodes (Sonarr replaces the old
-// file, and names the new one for both, as Jellyfin reads them).
+// file, and names the new one for both, as Overfin reads them).
 
 // doublesEvery is how often the library is looked at for them.
 const doublesEvery = time.Hour

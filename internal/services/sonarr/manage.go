@@ -80,7 +80,10 @@ func (client *Client) MultiEpisodeStyle() (int, error) {
 }
 
 // ReadableMultiEpisode reports whether a style names a file of several
-// episodes so that Jellyfin reads them all: each number after an "E".
+// episodes so that Overfin reads them all (reelid): a range or a list
+// after one "S01E" (Extend S01E01-02-03, Scene S01E01-E02-E03, Range
+// S01E01-03, Prefixed Range S01E01-E03), not a repeat (Duplicate
+// S01E01.S01E02, Repeat S01E01E02E03), read as the first episode alone.
 func ReadableMultiEpisode(style int) bool {
-	return style == 2 || style == 3 || style == 5
+	return style == 0 || style == 3 || style == 4 || style == 5
 }

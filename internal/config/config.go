@@ -823,14 +823,14 @@ func Load(path string) (Config, error) {
 	if err := json.Unmarshal(fileContents, &configuration); err != nil {
 		return configuration, err
 	}
-	// Jellyfin and Seerr were services before Overtide stopped valuing
-	// titles itself (Overfin does); a config.json from then still lists
-	// them. They're dropped, and the file is saved without them.
+	// Seerr was a service before Overtide stopped valuing titles itself
+	// (Overfin does); a config.json from then still lists it. It's
+	// dropped, and the file is saved without it.
 	droppedServices := false
 	kept := configuration.Services[:0]
 	for _, service := range configuration.Services {
 		switch strings.ToLower(strings.TrimSpace(service.Type)) {
-		case "jellyfin", "seerr":
+		case "seerr":
 			droppedServices = true
 		default:
 			kept = append(kept, service)

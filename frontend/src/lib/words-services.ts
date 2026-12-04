@@ -7,7 +7,6 @@ export const appNames: Record<string, string> = {
   qbittorrent: 'qBittorrent',
   overfin: 'Overfin',
   prowlarr: 'Prowlarr',
-  jellyfin: 'Jellyfin',
   seerr: 'Seerr',
 };
 

@@ -732,12 +732,12 @@ func TestAddOverfinService(t *testing.T) {
 	}
 }
 
-// TestLoadDropsJellyfinAndSeerr: a config.json from before Overtide
-// stopped valuing titles itself still lists them; they're dropped, and
-// the file is saved without them, so the rest of it still loads.
-func TestLoadDropsJellyfinAndSeerr(t *testing.T) {
+// TestLoadDropsSeerr: a config.json from before Overtide stopped valuing
+// titles itself still lists Seerr; it's dropped, and the file is saved
+// without it, so the rest of it still loads.
+func TestLoadDropsSeerr(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "config.json")
-	body := `{"services":[{"type":"radarr","name":"Movies","url":"http://radarr:7878"},{"type":"jellyfin","name":"Jellyfin","url":"http://jellyfin:8096"},{"type":"seerr","name":"Seerr","url":"http://seerr:5055"}],"tmdb":{"api_key":"k"},"imdb":{"disabled":true},"storage":{}}`
+	body := `{"services":[{"type":"radarr","name":"Movies","url":"http://radarr:7878"},{"type":"seerr","name":"Seerr","url":"http://seerr:5055"}],"tmdb":{"api_key":"k"},"imdb":{"disabled":true},"storage":{}}`
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -752,7 +752,7 @@ func TestLoadDropsJellyfinAndSeerr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, gone := range []string{"jellyfin", "seerr", "tmdb", "imdb"} {
+	for _, gone := range []string{"seerr", "tmdb", "imdb"} {
 		if strings.Contains(string(saved), gone) {
 			t.Fatalf("expected %q gone from the saved file:\n%s", gone, saved)
 		}
