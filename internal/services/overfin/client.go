@@ -559,22 +559,45 @@ func (client *Client) Measures() (Measures, error) {
 }
 
 // Departure is a title Overtide plans to remove, as Overfin's departures
-// know it: a film, a season (with its number) or a whole series, by TMDB
-// ID; HoldUntil, in the answer, when someone wants it and it waits.
+// know it: a film by TMDB ID, a season (with its number, Sonarr's) or a
+// whole series by TVDB ID; HoldUntil, in the answer, when someone wants
+// it and it waits.
 type Departure struct {
 	Kind      string    `json:"kind"`
-	TMDB      string    `json:"tmdbId"`
+	TMDB      string    `json:"tmdbId,omitempty"`
+	TVDB      string    `json:"tvdbId,omitempty"`
 	Season    *int      `json:"season,omitempty"`
 	HoldUntil time.Time `json:"holdUntil,omitzero"`
 }
 
+// maxDepartures is the most titles Overfin takes in one ask.
+const maxDepartures = 500
+
 // Departures asks Overfin which of the titles planned for removal should
 // wait for a last watch (/apps/v1/departures, the key's "What came and
-// went"): each comes back, with HoldUntil when held.
+// went"): each comes back, with HoldUntil when held. More than Overfin
+// takes at once are asked in parts.
 func (client *Client) Departures(titles []Departure) ([]Departure, error) {
 	if len(titles) == 0 {
 		return nil, nil
 	}
+	out := make([]Departure, 0, len(titles))
+	for start := 0; start < len(titles); start += maxDepartures {
+		part := titles[start:min(start+maxDepartures, len(titles))]
+		got, err := client.departures(part)
+		if err != nil {
+			return nil, err
+		}
+		if len(got) != len(part) {
+			return nil, fmt.Errorf("overfin departures: %d answers for %d titles", len(got), len(part))
+		}
+		out = append(out, got...)
+	}
+	return out, nil
+}
+
+// departures asks about at most maxDepartures titles.
+func (client *Client) departures(titles []Departure) ([]Departure, error) {
 	b, err := json.Marshal(map[string]any{"titles": titles})
 	if err != nil {
 		return nil, err

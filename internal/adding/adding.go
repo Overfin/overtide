@@ -195,7 +195,7 @@ func (service *Service) Run(ctx context.Context) error {
 		return err
 	}
 	arrs := service.read(ctx, cfg)
-	titles = service.watch(ctx, titles, arrs, dryRun)
+	titles = service.watch(ctx, titles, arrs, cfg.Removal, dryRun)
 	titles = service.forget(titles)
 	titles = service.reportWishes(ctx, cfg, titles, dryRun)
 	titles, next, addErr := service.add(ctx, cfg, titles, arrs, dryRun)

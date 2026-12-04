@@ -96,19 +96,27 @@ func (server *Server) heldOn(device string) []heldTitle {
 	return out
 }
 
-// departureOf is what Overfin knows a plan's title by: a film, a season or
-// a whole series, by TMDB ID; false for a torrent, or a title without one.
+// departureOf is what Overfin knows a plan's title by: a film by TMDB ID,
+// a season or a whole series by TVDB ID, the season in Sonarr's numbering
+// (Overfin finds the seasons its files are in: TMDB may number them
+// otherwise); false for a torrent, or a title without the ID.
 func departureOf(action cleanup.Action) (overfin.Departure, bool) {
-	if action.Kind == cleanup.StandaloneTorrent || action.Media.TMDBID <= 0 {
+	if action.Kind == cleanup.StandaloneTorrent {
 		return overfin.Departure{}, false
 	}
-	d := overfin.Departure{Kind: "movie", TMDB: strconv.Itoa(action.Media.TMDBID)}
-	if action.Media.Type == model.Series {
-		d.Kind = "series"
-		if action.Season != nil {
-			n := action.Season.Number
-			d.Kind, d.Season = "season", &n
+	if action.Media.Type != model.Series {
+		if action.Media.TMDBID <= 0 {
+			return overfin.Departure{}, false
 		}
+		return overfin.Departure{Kind: "movie", TMDB: strconv.Itoa(action.Media.TMDBID)}, true
+	}
+	if action.Media.TVDBID <= 0 {
+		return overfin.Departure{}, false
+	}
+	d := overfin.Departure{Kind: "series", TVDB: strconv.Itoa(action.Media.TVDBID)}
+	if action.Season != nil {
+		n := action.Season.Number
+		d.Kind, d.Season = "season", &n
 	}
 	return d, true
 }

@@ -35,6 +35,8 @@ type fake struct {
 	wishes, suggestions []map[string]any
 	left                []map[string]any
 	told                []map[string]any
+	// held: the series (by TVDB ID) Overfin holds for a last watch.
+	held map[string]bool
 	// addFails: an add is made, but answered with an error (too late, say).
 	addFails bool
 	// webhooks: Connect entries per app.
@@ -101,6 +103,14 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"titles": f.suggestions})
 	case app == "overfin" && path == "/apps/v1/history":
 		write(map[string]any{"events": f.left})
+	case app == "overfin" && path == "/apps/v1/departures":
+		titles, _ := body["titles"].([]any)
+		for _, t := range titles {
+			if m, ok := t.(map[string]any); ok && f.held[fmt.Sprint(m["tvdbId"])] {
+				m["holdUntil"] = "2099-01-01T00:00:00Z"
+			}
+		}
+		write(map[string]any{"titles": titles})
 	case app == "overfin" && path == "/apps/v1/wishes/status":
 		f.told = append(f.told, body)
 		w.WriteHeader(http.StatusNoContent)

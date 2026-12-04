@@ -162,11 +162,15 @@ func TestWatchFilms(t *testing.T) {
 	}
 }
 
+// autoRemoval sets removal to automatic: only then does a stalled series
+// go.
+func autoRemoval(c *config.Config) { c.Removal.AutoMode = config.RemovalAutoAuto }
+
 // A series that stops progressing frees its place: kept with its first
-// season complete; removed whole without it, and not taken again. A new
-// episode resets its clock.
+// season complete; removed whole without it (removal automatic), and not
+// taken again. A new episode resets its clock.
 func TestStalledSeries(t *testing.T) {
-	s := newSetup(t, config.AddingOn)
+	s := newSetup(t, config.AddingOn, autoRemoval)
 	s.fake.suggestions = append(show(10, 100, "Kept", 1, 2), show(11, 110, "Gone", 1, 2)...)
 	s.run()
 	titles := s.titles()
@@ -195,6 +199,41 @@ func TestStalledSeries(t *testing.T) {
 	s.run()
 	if calls := s.fake.took(); slices.Contains(calls, "sonarr POST /api/v3/series") {
 		t.Fatalf("Gone taken again: %v", calls)
+	}
+}
+
+// A stalled series goes only with automatic removal (decided 2026-12-03):
+// in "confirm" what it has stays; with it automatic, it waits while
+// Overfin holds it for a last watch (asked by its TVDB ID), and goes once
+// it no longer does.
+func TestStalledSeriesFollowsRemoval(t *testing.T) {
+	for _, mode := range []string{config.RemovalAutoConfirm, config.RemovalAutoAuto} {
+		s := newSetup(t, config.AddingOn, func(c *config.Config) { c.Removal.AutoMode = mode })
+		s.fake.suggestions = show(10, 100, "Slow", 1)
+		s.run()
+		title := s.titles()["Slow"]
+		s.fake.held = map[string]bool{strconv.Itoa(int(toFloat(s.fake.series[title.ArrID]["tvdbId"]))): true}
+		s.later(Stalled + time.Hour)
+		s.fake.took()
+		s.run()
+		calls := s.fake.took()
+		removed := slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(title.ArrID))
+		switch mode {
+		case config.RemovalAutoConfirm:
+			if removed || s.titles()["Slow"].State != Kept || slices.Contains(calls, "overfin POST /apps/v1/departures") {
+				t.Fatalf("confirm: %v %+v", calls, s.titles()["Slow"])
+			}
+		default:
+			if removed || !slices.Contains(calls, "overfin POST /apps/v1/departures") || s.titles()["Slow"].State == Removed {
+				t.Fatalf("held: %v %+v", calls, s.titles()["Slow"])
+			}
+			s.fake.held = nil
+			s.later(RunEvery)
+			s.run()
+			if calls := s.fake.took(); !slices.Contains(calls, "sonarr DELETE /api/v3/series/"+strconv.Itoa(title.ArrID)) {
+				t.Fatalf("no longer held: %v", calls)
+			}
+		}
 	}
 }
 
@@ -251,7 +290,7 @@ func TestStalledWishKept(t *testing.T) {
 
 // A download in the queue holds a series in progress, until StalledQueued.
 func TestStuckDownload(t *testing.T) {
-	s := newSetup(t, config.AddingOn)
+	s := newSetup(t, config.AddingOn, autoRemoval)
 	s.fake.suggestions = show(10, 100, "Slow", 1)
 	s.run()
 	id := s.titles()["Slow"].ArrID

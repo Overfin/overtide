@@ -1,11 +1,13 @@
 package overfin
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -116,4 +118,42 @@ func TestWishStatus(t *testing.T) {
 	if (&Client{}).Configured() || New("http://x", "").Configured() || !New("http://x", "k").Configured() {
 		t.Error("configured")
 	}
+}
+
+// More titles than Overfin takes at once (500) are asked in parts, the
+// answers in the same order.
+func TestDeparturesInParts(t *testing.T) {
+	status := 200
+	var body string
+	c, sent := overfinApp(t, "/apps/v1/departures", &status, &body)
+	titles := make([]Departure, 501)
+	for i := range titles {
+		titles[i] = Departure{Kind: "movie", TMDB: strconv.Itoa(i + 1)}
+	}
+	// The fake answers each part with its own titles, read back.
+	c.hc.Transport = echoDepartures{next: c.hc.Transport}
+	got, err := c.Departures(titles)
+	if err != nil || len(got) != 501 || got[500].TMDB != "501" {
+		t.Fatalf("%d answers, %v", len(got), err)
+	}
+	if s := sent(); len(s) != 2 {
+		t.Errorf("%d asks, want 2", len(s))
+	}
+}
+
+// echoDepartures answers a departures ask with the titles it asked about,
+// after the real server has seen it.
+type echoDepartures struct{ next http.RoundTripper }
+
+func (e echoDepartures) RoundTrip(r *http.Request) (*http.Response, error) {
+	b, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	if next := e.next; next != nil {
+		if res, err := next.RoundTrip(r); err == nil {
+			res.Body.Close()
+		}
+	} else if res, err := http.DefaultTransport.RoundTrip(r); err == nil {
+		res.Body.Close()
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(b)), Request: r}, nil
 }

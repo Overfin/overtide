@@ -172,3 +172,45 @@ func TestHoldDeparturesOverfinDown(t *testing.T) {
 		t.Errorf("Overfin down: cleared %v, %v", cleared, err)
 	}
 }
+
+// A season is asked about by its series' TVDB ID and Sonarr's number for
+// it (Overfin finds the seasons its files are in), even when Sonarr has no
+// TMDB ID for the series; a hold answered keeps it out.
+func TestHoldDeparturesSeasonByTVDB(t *testing.T) {
+	var mu sync.Mutex
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Titles []map[string]any `json:"titles"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		mu.Lock()
+		sent = append(sent, req.Titles...)
+		mu.Unlock()
+		for _, t := range req.Titles {
+			t["holdUntil"] = time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		}
+		json.NewEncoder(w).Encode(req)
+	}))
+	defer srv.Close()
+	cfg := config.Config{}
+	cfg.Overfin = config.Connection{URL: srv.URL, APIKey: "ofapp_k"}
+	server, _ := libraryServer(t, cfg)
+	season := cleanup.Action{Kind: cleanup.StandaloneSeason, Media: model.Media{Type: model.Series, ServiceID: "s", SourceID: 7, TVDBID: 424536, Title: "Frieren"},
+		Season: &model.Season{Number: 2}}
+	build := func(excluded map[string]bool) (cleanup.Plan, error) {
+		if excluded[cleanup.ActionKey(season)] {
+			return cleanup.Plan{Available: true}, nil
+		}
+		return cleanup.Plan{Available: true, Actions: []cleanup.Action{season}}, nil
+	}
+	_, cleared, err := server.holdDepartures(context.Background(), server.inv.Config(), "/disk", build, func(p cleanup.Plan) []cleanup.Action { return p.Actions })
+	if err != nil || cleared[cleanup.ActionKey(season)] {
+		t.Fatalf("cleared: %v, %v", cleared, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 1 || sent[0]["tvdbId"] != "424536" || sent[0]["season"] != float64(2) || sent[0]["kind"] != "season" || sent[0]["tmdbId"] != nil {
+		t.Errorf("sent: %v", sent)
+	}
+}

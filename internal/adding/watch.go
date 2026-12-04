@@ -4,9 +4,12 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strconv"
 	"time"
 
+	"github.com/overfin/overtide/internal/config"
 	"github.com/overfin/overtide/internal/model"
+	"github.com/overfin/overtide/internal/services/overfin"
 	"github.com/overfin/overtide/internal/services/sonarr"
 )
 
@@ -14,9 +17,11 @@ import (
 // read; a title whose service couldn't be read stays as it was. It
 // changes nothing in Radarr or Sonarr, but for a series of Overtide's own
 // that stopped progressing before its first season was complete: that one
-// is removed, files included (not in dry run, which removes nothing; never
-// one tagged overtide-keep).
-func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRun bool) []Title {
+// is removed, files included, when removal is automatic (in "confirm" or
+// off, what it has stays), and once Overfin no longer holds it for a last
+// watch (not in dry run, which removes nothing; never one tagged
+// overtide-keep).
+func (service *Service) watch(ctx context.Context, titles []Title, a arrs, removal config.RemovalConfig, dryRun bool) []Title {
 	now := service.now()
 	avoid := service.times(avoidKey)
 	avoided := false
@@ -81,8 +86,22 @@ func (service *Service) watch(ctx context.Context, titles []Title, a arrs, dryRu
 					title.State, title.DoneAt, title.Why = Kept, now, "Stopped progressing; what it has stays"
 					continue
 				}
-				if dryRun {
+				// Removing is the removal settings' to allow (decided
+				// 2026-12-03): only automatic removal removes it.
+				if removal.AutoMode != config.RemovalAutoAuto {
+					title.State, title.DoneAt, title.Why = Kept, now, "Stopped progressing; automatic removal is off, so what it has stays"
+					continue
+				}
+				if dryRun || removal.DryRun {
 					log.Printf("[adding] dry run: would remove %q, stopped progressing before its first season was complete", title.Name)
+					continue
+				}
+				// Someone partway through what arrived: it waits for a last
+				// watch, asked again next run (Overfin can't answer: the same).
+				if held, err := service.heldForLastWatch(series.TVDBID); err != nil || held {
+					if err != nil {
+						log.Printf("[adding] asking Overfin whether %q waits for a last watch: %v", title.Name, err)
+					}
 					continue
 				}
 				// Never while a removal changes the files (SECURITY.md rule 27).
@@ -149,4 +168,18 @@ func nextAiring(series sonarr.Series) (at time.Time) {
 		}
 	}
 	return at
+}
+
+// heldForLastWatch asks Overfin whether a series (by TVDB ID) waits for a
+// last watch; not held without Overfin, or without the ID.
+func (service *Service) heldForLastWatch(tvdb int) (bool, error) {
+	client := service.inv.OverfinClient()
+	if !client.Configured() || tvdb <= 0 {
+		return false, nil
+	}
+	answers, err := client.Departures([]overfin.Departure{{Kind: "series", TVDB: strconv.Itoa(tvdb)}})
+	if err != nil {
+		return false, err
+	}
+	return len(answers) == 1 && !answers[0].HoldUntil.IsZero(), nil
 }
