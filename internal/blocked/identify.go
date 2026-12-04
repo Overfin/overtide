@@ -500,14 +500,31 @@ func identifyWith(files []sonarr.ImportItem, episodes []sonarr.Episode, orders *
 			}
 			several := false
 			agrees := true
+			var against []int // files whose own number the lengths contradict
 			for _, i := range idxs {
 				got := places[choices[i].item.Path]
 				several = several || len(got) > 1
 				if choices[i].byTitle && !slices.Contains(got, firstOf(choices[i].episodes)) {
 					agrees = false
 				}
+				if own := guessed(choices[i].item); !choices[i].byTitle && len(own) > 0 && !containsAll(got, own) {
+					against = append(against, i)
+				}
 			}
 			if !agrees || !(unsettled || several) {
+				continue
+			}
+			// A file's number and its length disagree: the lengths place
+			// none of the season, and every file they'd place otherwise
+			// than its number waits for a choice (decided 2026-12-03: a
+			// pack of E05-E08 went in as E01-E04).
+			if len(against) > 0 {
+				for _, i := range idxs {
+					got, own := places[choices[i].item.Path], guessed(choices[i].item)
+					if !choices[i].byTitle && len(own) > 0 && !slices.Equal(got, own) {
+						choices[i].episodes, choices[i].why = nil, "Its number says one episode and its length another: choose which it holds."
+					}
+				}
 				continue
 			}
 			for _, i := range idxs {
@@ -563,4 +580,14 @@ func firstOf(ids []int) int {
 		return 0
 	}
 	return ids[0]
+}
+
+// containsAll says whether every ID of want is in got.
+func containsAll(got, want []int) bool {
+	for _, id := range want {
+		if !slices.Contains(got, id) {
+			return false
+		}
+	}
+	return true
 }

@@ -2,6 +2,7 @@ package blocked
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,8 +89,9 @@ func TestPlaceByLength(t *testing.T) {
 
 // A release of 22-minute files where Sonarr and TMDB count 11-minute
 // segments: the numbers would be believed (both count the same), but the
-// lengths show two segments a file, and place them so. A release whose
-// lengths match its numbers one to one keeps its numbers.
+// lengths show two segments a file; the second file's number then
+// contradicts its length, so both wait for a choice (decided 2026-12-03).
+// A release whose lengths match its numbers one to one keeps its numbers.
 func TestIdentifySegments(t *testing.T) {
 	now := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
 	episodes := sonarrEpisodes(now, map[int]int{1: 4})
@@ -101,7 +103,7 @@ func TestIdentifySegments(t *testing.T) {
 	lengths := map[string]float64{"/downloads/pack/Show.S01E01.mkv": 22.3, "/downloads/pack/Show.S01E02.mkv": 21.7}
 	imports, waiting := identifyWith(files, episodes, orders, lengths, now)
 	got := chosen(imports)
-	if len(waiting) != 0 || fmt.Sprint(got["Show.S01E01.mkv"]) != "[101 102]" || fmt.Sprint(got["Show.S01E02.mkv"]) != "[103 104]" {
+	if len(waiting) != 2 || len(got) != 0 {
 		t.Fatalf("segments: %v, waiting %v", got, waiting)
 	}
 	// One file per episode: its number stands.
@@ -114,5 +116,29 @@ func TestIdentifySegments(t *testing.T) {
 	imports, _ = identifyWith(files, episodes, orders, nil, now)
 	if got := chosen(imports); fmt.Sprint(got["Show.S01E02.mkv"]) != "[102]" {
 		t.Errorf("without lengths: %v", got)
+	}
+}
+
+// A pack that starts past the season's first episode (E05 to E08) where
+// the season is in doubt: the lengths would lay its files from episode 1,
+// against their numbers, so they wait for a choice; nothing is imported
+// under another episode's number.
+func TestIdentifyLengthsAgainstNumbers(t *testing.T) {
+	now := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)
+	episodes := sonarrEpisodes(now, map[int]int{1: 10})
+	orders := tmdbOrders(now, map[int]int{1: 12}) // Sonarr and TMDB disagree: the season is in doubt
+	for i := range orders.Seasons[0].Episodes {
+		orders.Seasons[0].Episodes[i].Runtime = 44
+	}
+	var files []sonarr.ImportItem
+	lengths := map[string]float64{}
+	for e := 5; e <= 8; e++ {
+		name := fmt.Sprintf("Show.S01E%02d.mkv", e)
+		files = append(files, packFile(name, 1, 100+e))
+		lengths["/downloads/pack/"+name] = 43.6
+	}
+	imports, waiting := identifyWith(files, episodes, orders, lengths, now)
+	if len(imports) != 0 || len(waiting) != 4 || !strings.Contains(waiting[0].Why, "length another") {
+		t.Errorf("imports %v, waiting %v", chosen(imports), waiting)
 	}
 }
