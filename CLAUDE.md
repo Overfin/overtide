@@ -51,11 +51,16 @@ part of the Overfin project: it works the way Overfin's server does.
 - `frontend/`: the panel (Svelte), built into `internal/httpui/dist`
 - `internal/httpui`: the JSON API, sign-in, live updates, serving the built panel
 - `internal/inventory`: what the services report, reconciled
+- `internal/adding`: adding titles (Overfin's wishes and suggestions) to Radarr and Sonarr
+- `internal/blocked`: the downloads Radarr and Sonarr blocked, settled; double episodes
 - `internal/cleanup`: the removal planner (cleanup plans)
+- `internal/removal`: a removal's files, checked on disk before it runs
 - `internal/protection`: Retention Value (Overfin's scores, unchanged), and
   title and torrent protections
 - `internal/services/*`: one client per service (Radarr, Sonarr,
   qBittorrent, Overfin…)
+- `internal/torrentdriver`: the torrent client as Overtide uses it (qBittorrent's driver)
+- `internal/videolength`: a video's length from its headers (Matroska, MP4)
 - `internal/store`: SQLite
 - `internal/tasks`: the scheduler (Scheduler-Spec.md)
 - `deploy/`: Compose file for operators

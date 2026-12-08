@@ -155,6 +155,7 @@ Current tasks:
 - File reconciliation — service/file-identity reconciliation, sparse (currently 12h).
 - Automatic removal — evaluates each device's cleanup plan every 15 minutes, in confirm or automatic mode.
 - Removal operations — confirmed removals, run as exclusive mutation tasks.
+- Blocked imports — every 5 minutes: settles the downloads Radarr and Sonarr blocked, importing the files that settle and leaving the rest for the operator; once an hour, it also imports again the double episodes Sonarr filed as one.
 - Adding — every 5 minutes: reads Radarr's and Sonarr's titles and queues, watches what Overtide added, tells Overfin what became of the wishes, and adds the next titles (wishes, then Overfin's suggestions, read every 30 minutes).
 
 Future tasks may include full reconciliation, storage capability scans, statistics maintenance and service-specific reconciliation. Schedules should eventually be configurable through the GUI.
@@ -256,8 +257,8 @@ subscribe to the File management layer to contribute value, request,
 catalog, diagnostic or future domain facts. Conversely, a feature may consume
 an adapter only when the adapter satisfies that feature's complete capability
 contract. Overfin never joins the filesystem namespace: it contributes title
-values. Later it may also receive what's leaving soon. Suggestions of what
-to add, and wishes, are read by adding.
+values, and receives what's leaving soon (departures) before a removal.
+Suggestions of what to add, and wishes, are read by adding.
 
 Root discovery does not by itself establish ownership. A future adapter that
 declares an exhaustive filesystem root must claim every regular File under it;

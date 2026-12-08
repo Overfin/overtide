@@ -41,14 +41,13 @@ This file separates implemented behavior from intended direction. It is not a pr
 6. ~~**The removal planner.**~~ Done (0.7.0): lone torrents first, then titles by Overfin's score with their hardlinked torrents; no torrent care and no share per service; titles are kept by the `overtide-keep` tag, torrents by the Kept list; private torrents recognized, with an optional seeding time.
 7. **Adding** (built; redesigned 2026-11-28, see the design above): Overfin (its wishes, then its suggestions) as the only source; added whole to Radarr and Sonarr with their own search; series a few at a time; watched, never managed; dry run says what would be added. To try, then adjust: the 2 series at once, the 7 days of no progress, and whether a series kept incomplete should rather go.
 8. **Requests from Overfin** (built, as Overfin's wishlists, in turns Overfin decides): Overtide fetches them (its key's "Wishes to fetch"), adds them first, and tells Overfin what became of each.
-9. **Leaving soon**, told to Overfin before a removal, so people get a last chance to watch.
+9. ~~**Leaving soon**~~ Done (0.7.0): told to Overfin before a removal, which holds a title someone keeps for later or is partway through, so people get a last chance to watch.
 
 ## Later
 
 - **Degrade, never fail closed.** Overtide must run with any *arr stack and any filesystem: no service, no direct filesystem access and no filesystem type is mandatory. A missing piece loses specific, documented abilities (hardlink bundles, unmanaged files, real disk usage, a torrent's link to its title), never the ones that don't depend on it. A root that can't be read is skipped, not the whole inventory (built); the rest is a standing rule.
 - **Other services:** Lidarr, Readarr, Transmission, Deluge, rTorrent.
 - **Per-tracker retention:** a hit-and-run window or ratio floor per tracker, on top of the global ratio floor and the Kept list. `Torrent.Tracker` is already known: this is policy on existing data.
-- **Freed space checked:** after a removal, confirm the space predicted was actually freed, not only that the plan ran.
 - **More filesystems:** reflinks and extents, ZFS, network filesystems, where they can be inspected reliably; elsewhere, fall back to reported sizes rather than fail.
 - **A review list for confirm mode:** what confirm mode chose, approved or kept from one place, instead of finding it on the Plan page.
 - **Probing services:** detect what an added service supports (API version, features), beyond the connection test.

@@ -35,7 +35,7 @@ Images are published for amd64 and arm64 at `ghcr.io/overfin/overtide`, with a s
 |---|---|---|
 | Knows | titles, people's wishes and viewing | disks, files, hardlinks, torrents |
 | Decides | each title's value, what to add first | when to add and make room, and how |
-| Gives the other | each title's value | (planned) what's leaving soon |
+| Gives the other | each title's value | what's leaving soon |
 
 Overfin values a title the same way whether it's on the server or not, and a title's size never counts: files and space are entirely Overtide's concern. A series is valued whole: each of its seasons has its series' value, and Overfin says which of them are worth more within it. Overfin never tells Overtide who watched or wanted what.
 

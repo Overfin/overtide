@@ -109,9 +109,11 @@ Words used below:
 16. Overtide reads Overfin with a key made in Overfin's control panel
     (Apps), sent as a bearer token and kept in `config.json`. With it,
     Overtide reads Overfin's scores, what Overfin suggests adding, what left
-    the libraries, categories, wishes and the server's
-    name; the one thing it writes is what became of each wish. Overfin
-    decides what the key may read.
+    the libraries, categories, wishes, the server's name, its measures of
+    how the library is used and episodes' lengths. It writes two things:
+    what became of each wish, and the titles it plans to remove
+    (departures), which Overfin may hold for a last watch. Overfin decides
+    what the key may read and write.
 
 ### Radarr's and Sonarr's events
 
@@ -246,7 +248,8 @@ Words used below:
       as it is.
 31. The official image runs as a non-root user on distroless, unless
     compose's `user:` makes it root; the Compose file runs it read-only,
-    without capabilities, with `no-new-privileges`.
+    without capabilities, with `no-new-privileges`, its `/tmp` in memory
+    (tmpfs, 1 GB) for SQLite's temporary files.
 
 ## Reporting a vulnerability
 
