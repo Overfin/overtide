@@ -159,7 +159,7 @@ CI runs formatting, vet, staticcheck, govulncheck, the tests with the race detec
 
 ## Origins
 
-Overtide is built from [Stewarr](https://github.com/C0PT3R/stewarr) 0.5.0, with its full history. Its adding was split out into Overswell on 2026-10-30 and merged back in 2026-11. Stewarr began as a storage-pressure cleanup experiment called **Spartarr** (first proposed as the regrettable **Shovitupyoarr**), then became **Togetharr**, **Connarr** and **Stewarr**. Stewarr stays a standalone tool for any *arr stack; Overtide is the one made to work with Overfin.
+Overtide is built from [Stewarr](https://github.com/C0PT3R/stewarr) 0.5.0, with its full history. Its adding was split out into Overswell on 2026-10-30 and merged back in 2026-11. Stewarr began as a storage-pressure cleanup experiment called **Spartarr** (first proposed as the regrettable **Shovitupyoarr**), then became **Togetharr**, **Connarr** and **Stewarr**. Stewarr was a standalone tool for any *arr stack; it is archived since 2026-12-09, and Overtide, the one made to work with Overfin, carries on.
 
 ## How it's made
 
