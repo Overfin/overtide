@@ -8,7 +8,7 @@ suggestions, handed to Radarr and Sonarr whole with their own search
 (internal/adding), only while the disk has room (inventory.Room). Overtide
 never searches, imports, upgrades or changes monitoring itself: Radarr and
 Sonarr do. Adding was a separate app, Overswell, until 2026-11.
-Built from Stewarr 0.5.0, archived since 2026-12-09. MIT, public,
+Built from Stewarr 0.5.0, archived since 2026-12-09. AGPL-3.0-only, public,
 part of the Overfin project: it works the way Overfin's server does.
 
 ## Non-negotiable

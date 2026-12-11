@@ -167,4 +167,4 @@ Overtide's maintainer defines its product vision, architecture, security model a
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE).
+Copyright © 2026 C0PT3R. Licensed under the [GNU Affero General Public License, version 3](LICENSE) only (AGPL-3.0-only).

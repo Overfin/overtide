@@ -2,7 +2,7 @@
   "name": "overtide-panel",
   "private": true,
   "description": "Overtide's panel, built into internal/httpui/dist",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=22"
