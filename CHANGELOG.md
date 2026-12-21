@@ -6,7 +6,7 @@ Notable changes worth calling out beyond ordinary bug fixes. See `git log` for f
 
 Overtide starts from Stewarr 0.5.0, with its full history, as the storage side of [Overfin](https://github.com/Overfin/server); Stewarr stays a standalone project. The entries below this section are Stewarr's.
 
-### 0.7.0 (not released yet)
+### 0.7.0
 
 - **Before updating: a `config.json` with a Jellyfin service refuses to load** (2026-12-03): it says which service has an unsupported type; delete that service. Fetch the new `deploy/compose.yaml` too: it gives Overtide a `/tmp` in memory (tmpfs, 1 GB) for SQLite's temporary files, which the read-only root left nowhere to write (disk I/O error 6410 on large operations).
 - **Last-watch holds by TVDB ID** (2026-12-03): a series or a season is asked about by its TVDB ID, in Sonarr's numbering, so Overfin holds the seasons it numbers differently and the series it knows by TVDB ID alone; more than 500 titles are asked in parts; a stalled series is removed only with automatic removal on, and once Overfin no longer holds it. Needs Overfin 0.13.0.
